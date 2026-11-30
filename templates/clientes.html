@@ -14,20 +14,22 @@
         padding: 30px;
     }
 
-    .container {
-        max-width: 1200px;
-        margin: auto;
-        background: white;
-        padding: 25px;
-        border-radius: 12px;
-        box-shadow: 0 3px 12px rgba(20, 45, 75, 0.06);
-    }
-
+   .container {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
     h1 {
-        color: #17365D;
-        margin: 0 0 25px;
-        font-size: 28px;
-    }
+    color: #17365D;
+    margin: 0 0 18px;
+    font-size: 23px;
+    font-weight: 600;
+}
 
     h2 {
         color: #17365D;
@@ -41,15 +43,16 @@
         color: #46566A;
     }
 
-    input {
-        display: block;
-        width: 100%;
-        padding: 12px;
-        margin: 7px 0 18px;
-        border: 1px solid #DCE3EC;
-        border-radius: 7px;
-        font-size: 14px;
-    }
+   input {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    margin: 5px 0 12px;
+    border: 1px solid #DCE3EC;
+    border-radius: 6px;
+    font-size: 13px;
+    background: #FFFFFF;
+}
 
     input:focus {
         outline: none;
@@ -58,15 +61,16 @@
     }
 
     button {
-        background: #17365D;
-        color: white;
-        padding: 13px 22px;
-        border: none;
-        border-radius: 7px;
-        font-weight: bold;
-        cursor: pointer;
-        font-size: 14px;
-    }
+    background: #17365D;
+    color: white;
+    padding: 9px 16px;
+    border: none;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background 0.2s ease;
+}
 
     button:hover {
         background: #245184;
@@ -130,16 +134,17 @@
 
                <style>
     .form-clientes {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 18px;
-    }
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    row-gap: 12px;
+}
 
     .campo-cliente {
-        display: flex;
-        flex-direction: column;
-        gap: 7px;
-    }
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
 
     .campo-cliente input {
         margin: 0;
@@ -155,9 +160,11 @@
         margin: 0 0 22px;
     }
 
-    .acoes-cadastro {
-        margin-top: 22px;
-    }
+   .acoes-cadastro {
+    margin-top: 14px;
+    display: flex;
+    justify-content: flex-end;
+}
 
     @media (max-width: 650px) {
         .form-clientes {
@@ -166,24 +173,24 @@
     }
         /* Cabeçalho padronizado de Clientes */
     .topo-clientes {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 15px;
-        margin-bottom: 25px;
-        background: #DCE7F3;
-        padding: 22px;
-        border-left: 5px solid #17365D;
-        border-radius: 9px;
-    }
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+    background: #DCE5F0;
+    padding: 14px 18px;
+    border: none;
+    border-radius: 6px;
+}
 
-    .topo-clientes h1 {
-        color: #17365D;
-        margin: 0 0 6px;
-        font-size: 28px;
-    }
-
+  .topo-clientes h1 {
+    color: #1E293B;
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 600;
+} 
     .topo-clientes .subtitulo {
         color: #718096;
         margin: 0;
@@ -392,11 +399,11 @@
 
 
 <div style="
-    background:#F4F7FB;
-    border-left:4px solid #17365D;
-    border-radius:9px;
-    padding:17px 20px;
-    margin-bottom:22px;
+    background:#E8EEF5;
+    border:none;
+    border-radius:5px;
+    padding:12px 15px;
+    margin-bottom:18px;
 ">
    
 <div style="
