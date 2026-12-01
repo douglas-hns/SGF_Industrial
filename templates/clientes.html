@@ -43,15 +43,17 @@
         color: #46566A;
     }
 
-   input {
+  input {
     display: block;
     width: 100%;
     padding: 9px 12px;
     margin: 5px 0 12px;
-    border: 1px solid #DCE3EC;
+    border: 1px solid #B8CADD;
     border-radius: 6px;
     font-size: 13px;
     background: #FFFFFF;
+    color: #263445;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
     input:focus {
@@ -179,7 +181,7 @@
     flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 18px;
-    background: #DCE5F0;
+    background: #C5D5E8;
     padding: 14px 18px;
     border: none;
     border-radius: 6px;
@@ -217,9 +219,9 @@
 <div class="topo-clientes">
     <div>
         <h1>Gestão de Clientes</h1>
-        <p class="subtitulo">
-            Gerencie o cadastro e as informações dos seus clientes.
-        </p>
+       <p class="subtitulo" style="color:#46566A;">
+    Gerencie o cadastro e as informações dos seus clientes.
+</p> 
     </div>
 
 </div>
@@ -237,16 +239,18 @@
 
 
 <div style="
-    background:#F4F7FB;
-    border-left:4px solid #17365D;
-    border-radius:9px;
-    padding:17px 20px;
-    margin-bottom:22px;
+    background:#E8EEF5;
+    border:none;
+    border-radius:5px;
+    padding:12px 15px;
+    margin-bottom:18px;
 ">
     <h2 style="
-        color:#17365D;
-        margin:0 0 6px;
-        font-size:22px;
+        color:#1E3A5F;
+        margin:0 0 4px;
+        font-size:19px;
+        font-weight:700;
+        letter-spacing:0.2px;
     ">
         Adicionar novo cliente
     </h2>
@@ -302,11 +306,11 @@
     }
 
     .tabela-clientes {
-        width: 100%;
-        min-width: 650px;
-        border-collapse: collapse;
-    }
-
+    width: 100%;
+    min-width: 650px;
+    border-collapse: collapse;
+    border-left: 1px solid #B8CADD;
+}
     .tabela-clientes th {
         background: #C5D5E8;
         color: #17365D;
@@ -317,18 +321,18 @@
         letter-spacing: 0.4px;
     }
 
-    .tabela-clientes td {
-        background: #F4F7FB;
-        padding: 16px 12px;
-        border-bottom: 1px solid #C5D2E0;
-        border-right: 1px solid #DCE4ED;
-        font-size: 13px;
-        overflow-wrap: anywhere;
-    }
-
+  .tabela-clientes td {
+    background: #FFFFFF;
+    padding: 14px 12px;
+    border-bottom: 1px solid #C5D2E0;
+    border-right: 1px solid #B8CADD;
+    font-size: 13px;
+    color: #263445;
+    overflow-wrap: anywhere;
+}
     .tabela-clientes tbody tr:hover td {
-        background: #F8FAFD;
-    }
+    background: #EEF3F9;
+}
 
     .nome-cliente {
         color: #17365D;
@@ -389,11 +393,11 @@
 <!-- Card de clientes cadastrados -->
 <div style="
     background:#FFFFFF;
-    border:1px solid #DCE3EC;
-    border-radius:12px;
-    padding:24px;
-    margin-top:26px;
-    box-shadow:0 4px 14px rgba(23,54,93,0.05);
+    border:1px solid #E5EAF0;
+    border-radius:8px;
+    padding:18px;
+    margin-top:16px;
+    box-shadow:none;
 ">
 
 
@@ -414,13 +418,15 @@
     flex-wrap:wrap;
     margin-bottom:6px;
 ">
-    <h2 style="
-        color:#17365D;
-        margin:0;
-        font-size:22px;
-    ">
-        Clientes cadastrados
-    </h2>
+<h2 style="
+    color:#1E3A5F;
+    margin:0;
+    font-size:19px;
+    font-weight:700;
+    letter-spacing:0.2px;
+">
+    Clientes cadastrados
+</h2>   
 
     <span style="
         background:#E5EDF7;
