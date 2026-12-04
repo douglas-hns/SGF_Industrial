@@ -14,36 +14,41 @@
         padding: 30px;
     }
 
-    .container {
-        max-width: 1200px;
-        margin: auto;
-        background: #FFFFFF;
-        padding: 30px;
-        border: 1px solid #DCE3EC;
-        border-radius: 12px;
-        box-shadow: 0 4px 16px rgba(23, 54, 93, 0.06);
-    }
+   .container {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
 
-    .topo {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 15px;
-        margin-bottom: 25px;
-    }
+   .topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+    background: #C5D5E8;
+    padding: 14px 18px;
+    border: none;
+    border-radius: 6px;
+}
 
-    .topo h1 {
-        color: #17365D;
-        margin: 0 0 6px;
-        font-size: 28px;
-    }
-
+  .topo h1 {
+    color: #1E293B;
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 600;
+}
     .subtitulo {
-        color: #718096;
-        margin: 0;
-        font-size: 14px;
-    }
+    color: #46566A;
+    margin: 0;
+    font-size: 14px;
+}
 
     .voltar {
         display: inline-block;
@@ -71,7 +76,7 @@
     }
 
     button {
-        background: #2474B8;
+        background: #17365D;
         color: #FFFFFF;
         border: none;
         padding: 12px 20px;
@@ -135,26 +140,26 @@ body {
 /* Área principal */
 
 .container {
-    background: #F9FAFC;
-    border: 1px solid #D8DEE6;
+    background: transparent;
+    border: none;
 }
 
 
-/* Cabeçalho destacado */
+/* Cabeçalho padronizado */
 .topo {
-    background: #DCE7F3;
-    padding: 22px;
-    border-left: 5px solid #17365D;
-    border-radius: 9px;
+    background: #C5D5E8;
+    padding: 14px 18px;
+    border: none;
+    border-radius: 6px;
 }
 
 /* Formulário de equipamentos */
 
 .form-equipamentos {
     background: #FFFFFF;
-    border: 1px solid #CCD9E7;
-    border-radius: 10px;
-    padding: 24px;
+    border: none;
+    border-radius: 0;
+    padding: 0;
 }
 
 
@@ -188,17 +193,21 @@ h2 {
 }
 
 .tabela-equipamentos th {
-    background: #DCE7F3;
+    background: #C5D5E8;
     color: #17365D;
-    padding: 15px 12px;
+    padding: 8px 12px;
     text-align: left;
     border: 1px solid #B8CADD;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .tabela-equipamentos td {
-    padding: 15px 12px;
+    padding: 10px 12px;
     border: 1px solid #D5DFEA;
     color: #263445;
+    font-size: 13px;
+    vertical-align: middle;
 }
 
 .tabela-equipamentos tbody tr:nth-child(even) {
@@ -214,14 +223,14 @@ h2 {
     border-radius: 8px;
 }
 
-/* Área principal branca */
+/* Fundo principal padronizado */
 .container {
-    background: #FFFFFF;
+    background: transparent;
 }
 
-/* Cabeçalho mais claro */
+/* Cabeçalho padronizado */
 .topo {
-    background: #DCE7F3;
+    background: #C5D5E8;
 }
 
 
@@ -244,7 +253,44 @@ h2 {
     
 </div>
 
+<!-- Início do card de cadastro -->
+<div style="
+    background:#FFFFFF;
+    border:1px solid #E5EAF0;
+    border-radius:8px;
+    padding:18px;
+    margin-top:16px;
+    margin-bottom:16px;
+    box-shadow:none;
+">
 
+
+
+<div style="
+    background:#E8EEF5;
+    border:none;
+    border-radius:5px;
+    padding:12px 15px;
+    margin-bottom:18px;
+">
+    <h2 style="
+        color:#1E3A5F;
+        margin:0 0 4px;
+        font-size:19px;
+        font-weight:700;
+        letter-spacing:0.2px;
+    ">
+        Adicionar novo equipamento
+    </h2>
+
+    <p style="
+        color:#718096;
+        margin:0;
+        font-size:13px;
+    ">
+        Preencha as informações para cadastrar um equipamento.
+    </p>
+</div>
 
 <form method="POST" class="form-equipamentos">
 
@@ -302,11 +348,36 @@ h2 {
     </div>
 
 </form>
+</div> <!-- Fecha o card de cadastro de equipamentos -->
 
-                <hr>
+<!-- Início do card de equipamentos cadastrados -->
+<div style="
+    background:#FFFFFF;
+    border:1px solid #E5EAF0;
+    border-radius:8px;
+    padding:18px;
+    margin-top:16px;
+    margin-bottom:16px;
+    box-shadow:none;
+">
 
-
-<h2>Equipamentos cadastrados</h2>
+    <div style="
+        background:#E8EEF5;
+        border:none;
+        border-radius:5px;
+        padding:12px 15px;
+        margin-bottom:18px;
+    ">
+        <h2 style="
+            color:#1E3A5F;
+            margin:0;
+            font-size:19px;
+            font-weight:700;
+            letter-spacing:0.2px;
+        ">
+            Equipamentos cadastrados
+        </h2>
+    </div>
 
 <div class="tabela-container">
     <table class="tabela-equipamentos" style="min-width: 850px;">
@@ -347,20 +418,40 @@ h2 {
 
                 <td>
                     <a href="{{ url_for('editar_equipamento', id=equipamento['id']) }}"
-                       style="display:inline-block; padding:8px 12px; background:#E8F0F8; color:#17365D; border-radius:6px; margin:3px; font-weight:bold;">
-                        Editar
-                    </a>
+   style="
+       display:inline-block;
+       padding:8px 12px;
+       background:#FFFFFF;
+       color:#17365D;
+       border:1px solid #DCE3EC;
+       border-radius:6px;
+       margin:3px;
+       font-size:13px;
+       font-weight:bold;
+       text-decoration:none;
+   ">
+    Editar
+</a>
 
                     <form method="POST"
                           action="{{ url_for('excluir_equipamento', id=equipamento['id']) }}"
                           onsubmit="return confirm('Tem certeza que deseja excluir este equipamento?');"
                           style="display:inline;">
 
-                        <button type="submit"
-                                style="background:#DC3545; color:white; padding:8px 12px; border-radius:6px; margin:3px;">
-                            Excluir
-                        </button>
-
+                       <button type="submit"
+        style="
+            background:#DC3545;
+            color:#FFFFFF;
+            padding:8px 12px;
+            border:none;
+            border-radius:6px;
+            margin:3px;
+            font-size:13px;
+            font-weight:bold;
+            cursor:pointer;
+        ">
+    Excluir
+</button>
                     </form>
                 </td>
             </tr>
@@ -375,10 +466,9 @@ h2 {
         </tbody>
 
     </table>
-</div>
+</div> <!-- Fecha o container da tabela -->
 
+</div> <!-- Fecha o card de equipamentos cadastrados -->
 
-                
-
-            </div>
+</div> <!-- Fecha o container principal -->
 {% endblock %}
