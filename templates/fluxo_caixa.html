@@ -15,10 +15,10 @@
             }
 
             .container {
-                max-width: 1150px;
-                margin: auto;
-            }
-
+    width: 100%;
+    max-width: none;
+    margin: 0;
+}
             h1 {
                 color: #1e3a5f;
                 margin-bottom: 8px;
@@ -36,20 +36,20 @@
     flex-wrap: wrap;
     gap: 15px;
     margin-bottom: 25px;
-    background: #DCE7F3;
-    padding: 22px;
-    border-left: 5px solid #17365D;
-    border-radius: 9px;
+    background: #C5D5E8;
+    padding: 14px 18px;
+    border-left: none;
+    border-radius: 6px;
 }
 
 .topo-fluxo h1 {
     color: #17365D;
     margin: 0 0 6px;
-    font-size: 28px;
+    font-size: 22px;
 }
 
 .topo-fluxo .subtitulo {
-    color: #718096;
+    color: #46566A;
     margin: 0;
     font-size: 14px;
 }
@@ -71,6 +71,7 @@
 
             .filtro {
                 background: white;
+                border: 1px solid #E5EAF0;
                 padding: 20px;
                 border-radius: 12px;
                 margin-bottom: 25px;
@@ -112,12 +113,13 @@
                 margin-bottom: 28px;
             }
 
-            .card {
-                background: white;
-                padding: 24px;
-                border-radius: 14px;
-                box-shadow: 0 3px 12px rgba(0,0,0,0.04);
-            }
+           .card {
+    background: #FFFFFF;
+    padding: 18px;
+    border: 1px solid #E5EAF0;
+    border-radius: 8px;
+    box-shadow: none;
+} 
 
             .card p {
                 color: #64748b;
@@ -158,17 +160,20 @@
                 min-width: 650px;
             }
 
-            th {
-                background: #e7edf5;
-                text-align: left;
-                padding: 14px;
-                font-size: 13px;
-            }
+           th {
+    background: #C5D5E8;
+    text-align: left;
+    padding: 14px;
+    font-size: 13px;
+    border-right: 1px solid #C5D5E8;
+}
 
             td {
                 padding: 14px;
                 border-bottom: 1px solid #e2e8f0;
                 font-size: 14px;
+                border-left: 1px solid #B8CADD;
+                border-right: 1px solid #B8CADD;
             }
 
             .tipo-entrada {
@@ -232,17 +237,17 @@
 
                 <div class="card entrada">
                     <p>Total de entradas</p>
-                    <h2>R$ {{ "%.2f"|format(total_entradas) }}</h2>
+                    <h2>R$ {{ "{:,.2f}".format(total_entradas).replace(",", "X").replace(".", ",").replace("X", ".") }}</h2>
                 </div>
 
                 <div class="card saida">
                     <p>Total de saídas</p>
-                    <h2>R$ {{ "%.2f"|format(total_saidas) }}</h2>
+                  <h2>R$ {{ "{:,.2f}".format(total_saidas).replace(",", "X").replace(".", ",").replace("X", ".") }}</h2>  
                 </div>
 
                 <div class="card saldo">
                     <p>Saldo do período</p>
-                    <h2>R$ {{ "%.2f"|format(saldo) }}</h2>
+                    <h2>R$ {{ "{:,.2f}".format(saldo).replace(",", "X").replace(".", ",").replace("X", ".") }}</h2>
                 </div>
 
             </div>
@@ -250,11 +255,11 @@
             <div class="card">
 
               <div style="
-    background:#DCE7F3;
-    border-left:4px solid #17365D;
-    border-radius:8px;
-    padding:16px 18px;
-    margin-bottom:22px;
+background:#E8EEF5;
+border-left:none;
+border-radius:6px;
+padding:12px 15px;
+margin-bottom:18px; 
 ">
     <h2 style="
         color:#17365D;
@@ -302,7 +307,7 @@
                                 </td>
 
                                 <td>
-                                    R$ {{ "%.2f"|format(item['valor']) }}
+                                    R$ {{ "{:,.2f}".format(item['valor']).replace(",", "X").replace(".", ",").replace("X", ".") }}
                                 </td>
                             </tr>
 
