@@ -14,10 +14,16 @@
                 color: #172c4b;
             }
 
-            .container {
-                max-width: 1150px;
-                margin: auto;
-            }
+          .container {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    background: transparent;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}  
 
             h1 {
                 margin-bottom: 8px;
@@ -35,21 +41,22 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 15px;
-    margin-bottom: 25px;
-    background: #DCE7F3;
-    padding: 22px;
-    border-left: 5px solid #17365D;
-    border-radius: 9px;
+    margin-bottom: 18px;
+    background: #C5D5E8;
+    padding: 14px 18px;
+    border: none;
+    border-radius: 6px;
 }
 
 .topo-financeiro h1 {
-    color: #17365D;
+    color: #1E293B;
     margin: 0 0 6px;
-    font-size: 28px;
+    font-size: 22px;
+    font-weight: 600;
 }
 
 .topo-financeiro .subtitulo {
-    color: #718096;
+    color: #46566A;
     margin: 0;
     font-size: 14px;
 }
@@ -70,25 +77,26 @@
 }
 
             .card {
-                background: white;
-                padding: 25px;
-                border-radius: 14px;
-                margin-bottom: 25px;
-                box-shadow: 0 3px 12px rgba(0,0,0,0.04);
-            }
+    background: #FFFFFF;
+    padding: 24px;
+    border: 1px solid #DCE3EC;
+    border-radius: 12px;
+    margin-bottom: 25px;
+    box-shadow: 0 4px 14px rgba(23, 54, 93, 0.05);
+}
             /* Cabeçalhos internos de Contas a Pagar */
 .titulo-secao {
-    background: #F4F7FB;
-    border-left: 4px solid #17365D;
-    border-radius: 8px;
-    padding: 16px 18px;
-    margin-bottom: 22px;
+    background: #E8EEF5;
+    border: none;
+    border-radius: 5px;
+    padding: 12px 15px;
+    margin-bottom: 18px;
 }
 
 .titulo-secao h2 {
-    color: #17365D;
-    margin: 0 0 6px;
-    font-size: 22px;
+    color: #1E3A5F;
+    margin: 0 0 4px;
+    font-size: 19px;
 }
 
 .titulo-secao p {
@@ -110,41 +118,44 @@
                 gap: 7px;
             }
 
-            .campo-completo {
-                grid-column: 1 / -1;
-            }
+         .campo-completo {
+             grid-column: 1 / -1;
+}
 
+        .campo-completo button {
+            align-self: flex-start;
+            width: auto;
+}  
             label {
                 font-weight: bold;
                 font-size: 14px;
             }
 
-            input, select, textarea {
-                width: 100%;
-                padding: 12px;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                font-size: 14px;
-            }
-
+          input, select, textarea {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid #B8CADD;
+    border-radius: 6px;
+    font-size: 13px;
+} 
             textarea {
                 min-height: 75px;
                 resize: vertical;
             }
 
-            button {
-                background: #1e3a5f;
-                color: white;
-                border: none;
-                padding: 12px 22px;
-                border-radius: 8px;
-                cursor: pointer;
-                font-weight: bold;
-            }
-
-            button:hover {
-                background: #294f7c;
-            }
+  button {
+    background: #17365D;
+    color: white;
+    border: none;
+    padding: 9px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 13px;
+}  
+button:not(.botao-baixa):hover {
+    background: #245184;
+}  
 
             .tabela-container {
                 overflow-x: auto;
@@ -156,18 +167,29 @@
                 min-width: 750px;
             }
 
-            th {
-                background: #e7edf5;
-                text-align: left;
-                padding: 14px;
-                font-size: 13px;
-            }
+        th {
+            background: #DCE7F3;
+            color: #17365D;
+            text-align: left;
+            padding: 14px;
+            font-size: 13px;
+            border: 1px solid #B8CADD;
+        }
 
-            td {
-                padding: 14px;
-                border-bottom: 1px solid #e2e8f0;
-                font-size: 14px;
-            }
+        td {
+            padding: 14px;
+            border: 1px solid #D5DFEA;
+            font-size: 14px;
+            color: #334155;
+        }
+
+tbody tr:nth-child(even) {
+    background: #F4F7FB;
+}
+
+tbody tr:hover {
+    background: #EAF1F9;
+}  
 
             .pendente {
                 color: #b45309;

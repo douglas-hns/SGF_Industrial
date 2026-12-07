@@ -1425,7 +1425,7 @@ border-radius:8px;
     PRINCIPAL
 </div>
 
-    <a href="/">▦ Visão geral</a>
+    <a href="/">Visão geral</a>
 
 <!-- Categoria Operacional -->
 <div style="
@@ -1440,11 +1440,11 @@ border-radius:8px;
     OPERACIONAL
 </div>
 
-    <a href="/clientes">👥 Clientes</a>
-    <a href="/equipamentos">🔧 Equipamentos</a>
-    <a href="/produtos">📦 Produtos</a>
-    <a href="/vendas">🛒 Vendas</a>
-    <a href="/movimentacoes-estoque">📊 Movimentações de estoque</a>
+    <a href="/clientes">Clientes</a>
+    <a href="/equipamentos">Equipamentos</a>
+    <a href="/produtos">Produtos</a>
+    <a href="/vendas">Vendas</a>
+    <a href="/movimentacoes-estoque">Movimentações de estoque</a>
 
 <!-- Categoria Financeiro -->
 <div style="
@@ -1459,11 +1459,11 @@ border-radius:8px;
     FINANCEIRO
 </div>
 
-    <a href="/fluxo-caixa">💰 Fluxo de caixa</a>
-    <a href="/contas-pagar">📤 Contas a pagar</a>
-<a href="/contas-receber">📥 Contas a receber</a>
-<a href="/fechamento-mensal">📅 Fechamento mensal</a>
-<a href="/fechamento-anual">📊 Fechamento anual</a>
+    <a href="/fluxo-caixa">Fluxo de caixa</a>
+    <a href="/contas-pagar">Contas a pagar</a>
+<a href="/contas-receber">Contas a receber</a>
+<a href="/fechamento-mensal">Fechamento mensal</a>
+<a href="/fechamento-anual">Fechamento anual</a>
 
 <!-- Categoria Administração -->
 <div style="
@@ -1479,14 +1479,25 @@ border-radius:8px;
 </div>
 
 
-                    <a href="#">📊 Relatórios</a>
-                    <a href="#">🏢 Empresas</a>
-                    <a href="#">⚙ Configurações</a>
+      <a href="#">Relatórios</a>
+<a href="#">Empresas</a>
+<a href="#">Configurações</a>
 
-               
+<div style="
+    color:#AFC1D1;
+    font-size:11px;
+    font-weight:bold;
+    letter-spacing:1px;
+    margin:20px 12px 8px;
+    padding-top:14px;
+    border-top:1px solid rgba(255,255,255,0.12);
+">
+    SESSÃO
+</div>
+
 <form method="POST"
       action="{{ url_for('logout') }}"
-      style="display: inline-flex; margin: 0;">
+      style="display: inline-flex; margin: 0;">           
 
     <button type="submit" style="
         background: #17365D;
@@ -1499,7 +1510,7 @@ border-radius:8px;
         font-family: inherit;
         cursor: pointer;
     ">
-        🚪 Sair do sistema
+         Sair do sistema
     </button>
 
 </form>
