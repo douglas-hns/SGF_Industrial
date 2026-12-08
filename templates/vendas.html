@@ -174,7 +174,7 @@ td {
             color:#17365D;
             font-size:30px;
             margin:12px 0 0;
-        ">
+        " data-vendas-quantidade>
             {{ total_vendas_mes }}
         </h2>
     </div>
@@ -196,13 +196,14 @@ td {
             color:#17365D;
             font-size:30px;
             margin:12px 0 0;
-        ">
-            R$ {{ "{:,.2f}".format(faturamento_mes).replace(",", "X").replace(".", ",").replace("X", ".") }}
+        " data-vendas-total>
+            {{ faturamento_mes|moeda_br }}
         </h2>
     </div>
 
 </div>
-       
+{% set dashboard_compacto = true %}
+{% include "_dashboard_vendas.html" %}
 
 
 {% if session.get("perfil") in ("Proprietario", "Financeiro") %}
@@ -239,7 +240,7 @@ td {
             margin:0;
             font-size:13px;
         ">
-            Selecione o cliente e o produto para registrar uma venda.
+            Selecione o cliente, o produto e o vendedor responsável. A regra de comissão é definida no RH.
         </p>
 
     </div>
@@ -269,7 +270,25 @@ td {
     </select>
 </div>   
 
-      <div>
+      {% if vendedores %}
+    <div>
+    <label for="vendedor_id"><strong>Vendedor responsável</strong></label>
+    <select id="vendedor_id" name="vendedor_id" required
+        style="width:100%; padding:9px 12px; margin:5px 0 12px; border:1px solid #B8CADD; border-radius:6px; background:white;">
+        <option value="">Selecione o vendedor</option>
+        {% for vendedor in vendedores %}
+        <option value="{{ vendedor['id'] }}">{{ vendedor['nome'] }}</option>
+        {% endfor %}
+    </select>
+    {% if percentual_comissao is none %}
+    <small style="display:block;color:#B42318;margin:0 0 10px;">
+        Configure o percentual na área Recursos Humanos antes de registrar vendas com comissão.
+    </small>
+    {% endif %}
+</div>
+    {% endif %}
+
+    <div>
     <label for="produto_id"><strong>Produto</strong></label>
     <select id="produto_id" name="produto_id"
         style="width:100%; padding:9px 12px; margin:5px 0 12px; border:1px solid #B8CADD; border-radius:6px; background:white;">
@@ -427,8 +446,7 @@ td {
 
 
 
-                {% if vendas %}
-                    <table>
+                    <table id="tabela-vendas" data-excel-title="Histórico de vendas">
                         <thead>
                             <tr>
                                
@@ -436,6 +454,8 @@ td {
 <th>Cliente</th>
 <th>Produtos vendidos</th>
 <th>Valor</th>
+<th>Vendedor</th>
+<th>Comissão</th>
 <th>Situação</th>
 
                             </tr>
@@ -445,10 +465,19 @@ td {
                             <tr>
                                 
 
-<td>{{ venda["data_venda"][8:10] }}/{{ venda["data_venda"][5:7] }}/{{ venda["data_venda"][0:4] }}</td>
+<td>{{ venda["data_venda"]|data_br }}</td>
 <td>{{ venda["cliente"] }}</td>
 <td>{{ venda["itens"] }}</td>
-<td>R$ {{ "{:,.2f}".format(venda["valor_total"]).replace(",", "X").replace(".", ",").replace("X", ".") }}</td>
+<td>{{ venda["valor_total"]|moeda_br }}</td>
+<td>{{ venda["vendedor"] }}</td>
+<td>
+    {% if venda["valor_comissao"] is not none %}
+        {{ venda["valor_comissao"]|moeda_br }}
+        <small style="display:block;color:#718096;">{{ venda["percentual_comissao"]|numero_br }}% · {{ venda["situacao_comissao"] }}</small>
+    {% else %}
+        —
+    {% endif %}
+</td>
 
 <td>
     {% if venda["situacao"] in ("Concluida", "Concluída") %}
@@ -462,7 +491,7 @@ td {
         font-size:12px;
         font-weight:bold;
     ">
-        ✓ Concluída
+        Concluída
     </span>
 
     {% else %}
@@ -484,14 +513,13 @@ td {
 
 
                             </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="7" style="text-align:center;">Nenhuma venda registrada neste mês.</td>
+                            </tr>
                             {% endfor %}
                         </tbody>
                     </table>
-                {% else %}
-                    <p>Nenhuma venda registrada neste mês.</p>
-   
-{% endif %}
-
 </div> <!-- Fecha o card Historico de Vendas -->
 
 </div> <!-- Fecha o container principal -->

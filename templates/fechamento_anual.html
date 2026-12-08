@@ -108,20 +108,20 @@
                <div style="background:#FFFFFF;padding:16px;border:1px solid #DCE3EC;border-left:5px solid #16a34a;border-radius:12px;box-shadow:0 4px 14px rgba(23,54,93,0.05);">
                     <p>Total recebido</p>
                     <h2 style="color:#15803d;">
-                        R$ {{ "%.2f"|format(total_recebido) }}
+                        {{ total_recebido|moeda_br }}
                     </h2>
                 </div>
               <div style="background:#FFFFFF;padding:16px;border:1px solid #DCE3EC;border-left:5px solid #dc2626;border-radius:12px;box-shadow:0 4px 14px rgba(23,54,93,0.05);">
                     <p>Total pago</p>
                     <h2 style="color:#dc2626;">
-                        R$ {{ "%.2f"|format(total_pago) }}
+                        {{ total_pago|moeda_br }}
                     </h2>
                 </div>
 
                 <div style="background:#FFFFFF;padding:16px;border:1px solid #DCE3EC;border-left:5px solid #2563eb;border-radius:12px;box-shadow:0 4px 14px rgba(23,54,93,0.05);">
                     <p>Resultado anual</p>
                     <h2 style="color:#1e3a5f;">
-                        R$ {{ "%.2f"|format(resultado_anual) }}
+                        {{ resultado_anual|moeda_br }}
                     </h2>
                 </div>
 
@@ -160,12 +160,12 @@
 
                 <div style="background:#FFFFFF;padding:16px;border:1px solid #DCE3EC;border-left:5px solid #2563eb;border-radius:12px;box-shadow:0 4px 14px rgba(23,54,93,0.05);">
                     <p>Total a receber</p>
-                    <h2>R$ {{ "%.2f"|format(total_a_receber) }}</h2>
+                    <h2>{{ total_a_receber|moeda_br }}</h2>
                 </div>
 
                 <div style="background:#FFFFFF;padding:16px;border:1px solid #DCE3EC;border-left:5px solid #d97706;border-radius:12px;box-shadow:0 4px 14px rgba(23,54,93,0.05);">
                     <p>Total a pagar</p>
-                    <h2>R$ {{ "%.2f"|format(total_a_pagar) }}</h2>
+                    <h2>{{ total_a_pagar|moeda_br }}</h2>
                 </div>
             </div>
 
@@ -212,13 +212,13 @@
                                 {{ item.nome }}
                             </td>
                             <td style="padding:12px;text-align:right;border:1px solid #D5DFEA;">
-                                R$ {{ "%.2f"|format(item.recebido) }}
+                                {{ item.recebido|moeda_br }}
                             </td>
                             <td style="padding:12px;text-align:right;border:1px solid #D5DFEA;">
-                                R$ {{ "%.2f"|format(item.pago) }}
+                                {{ item.pago|moeda_br }}
                             </td>
                             <td style="padding:12px;text-align:right;border:1px solid #D5DFEA;">
-                                R$ {{ "%.2f"|format(item.resultado) }}
+                                {{ item.resultado|moeda_br }}
                             </td>
                         </tr>
                         {% endfor %}

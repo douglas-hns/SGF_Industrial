@@ -260,17 +260,17 @@
 
                 <div class="card entrada">
                     <p>Total de entradas</p>
-                    <h2>R$ {{ "%.2f"|format(total_entradas) }}</h2>
+                    <h2>{{ total_entradas|moeda_br }}</h2>
                 </div>
 
                 <div class="card saida">
                     <p>Total de saídas</p>
-                    <h2>R$ {{ "%.2f"|format(total_saidas) }}</h2>
+                    <h2>{{ total_saidas|moeda_br }}</h2>
                 </div>
 
                 <div class="card saldo">
                     <p>Saldo do período</p>
-                    <h2>R$ {{ "%.2f"|format(saldo) }}</h2>
+                    <h2>{{ saldo|moeda_br }}</h2>
                 </div>
 
             </div>
@@ -318,7 +318,7 @@
                             {% for item in movimentacoes %}
 
                             <tr>
-                                <td>{{ item['data'] }}</td>
+                                    <td>{{ item['data']|data_br }}</td>
                                 <td>{{ item['descricao'] }}</td>
 
                                 <td>
@@ -330,7 +330,7 @@
                                 </td>
 
                                 <td>
-                                    R$ {{ "%.2f"|format(item['valor']) }}
+                                    {{ item['valor']|moeda_br }}
                                 </td>
                             </tr>
 

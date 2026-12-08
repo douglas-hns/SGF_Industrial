@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ficha de Calibração - SGF Industrial</title>
+    <style>
+        * { box-sizing:border-box; }
+        body { margin:0; padding:32px; font-family:Arial,sans-serif; color:#263445; background:#F1F4F9; }
+        .folha { max-width:850px; margin:auto; padding:34px; background:#FFFFFF; border:1px solid #DCE3EC; border-radius:10px; }
+        header { padding-bottom:18px; border-bottom:3px solid #17365D; }
+        header h1 { margin:0 0 5px; color:#17365D; font-size:24px; }
+        header p { margin:0; color:#64748B; font-size:13px; }
+        h2 { margin:24px 0 12px; color:#17365D; font-size:16px; }
+        .dados { display:grid; grid-template-columns:1fr 1fr; gap:12px 24px; }
+        .item { padding-bottom:8px; border-bottom:1px solid #E2E8F0; }
+        .item span { display:block; color:#64748B; font-size:11px; margin-bottom:4px; }
+        .item strong { color:#263445; font-size:13px; }
+        .observacoes { white-space:pre-wrap; min-height:50px; padding:12px; background:#F4F7FB; border-radius:6px; font-size:13px; }
+        .assinaturas { display:grid; grid-template-columns:1fr 1fr; gap:50px; margin-top:70px; text-align:center; }
+        .assinaturas div { padding-top:8px; border-top:1px solid #475569; font-size:12px; }
+        .acoes { display:flex; justify-content:flex-end; margin:0 auto 15px; max-width:850px; }
+        button { padding:10px 16px; background:#17365D; color:#FFFFFF; border:0; border-radius:6px; font-weight:bold; cursor:pointer; }
+        @media(max-width:600px) { body { padding:12px; } .folha { padding:20px; } .dados { grid-template-columns:1fr; } }
+        @media print { body { padding:0; background:#FFFFFF; } .folha { max-width:none; padding:0; border:0; border-radius:0; } .acoes { display:none; } }
+    </style>
+</head>
+<body>
+    <div class="acoes"><button type="button" onclick="window.print()">Imprimir ficha</button></div>
+    <article class="folha">
+        <header>
+            <h1>SGF Industrial</h1>
+            <p>Registro do serviço de calibração</p>
+        </header>
+        <h2>Dados do atendimento</h2>
+        <section class="dados">
+            <div class="item"><span>Cliente</span><strong>{{ calibracao.cliente_nome }}</strong></div>
+            <div class="item"><span>Documento do cliente</span><strong>{{ calibracao.cliente_documento or '—' }}</strong></div>
+            <div class="item"><span>Equipamento</span><strong>{{ calibracao.nome_equipamento }}</strong></div>
+            <div class="item"><span>Marca / modelo</span><strong>{{ calibracao.marca or '—' }} / {{ calibracao.modelo or '—' }}</strong></div>
+            <div class="item"><span>Número de série</span><strong>{{ calibracao.numero_serie }}</strong></div>
+            <div class="item"><span>Gás detectado</span><strong>{{ calibracao.tipo_gas or '—' }}</strong></div>
+            <div class="item"><span>Data de entrada</span><strong>{{ calibracao.data_entrada|data_br }}</strong></div>
+            <div class="item"><span>Data de conclusão</span><strong>{{ calibracao.data_conclusao|data_br if calibracao.data_conclusao else '—' }}</strong></div>
+            <div class="item"><span>Técnico responsável</span><strong>{{ calibracao.tecnico_responsavel or '—' }}</strong></div>
+            <div class="item"><span>Situação</span><strong>{{ calibracao.situacao }}</strong></div>
+            <div class="item"><span>Resultado</span><strong>{{ calibracao.resultado }}</strong></div>
+            <div class="item"><span>Número do certificado</span><strong>{{ calibracao.numero_certificado or '—' }}</strong></div>
+            <div class="item"><span>Próxima calibração</span><strong>{{ calibracao.proxima_calibracao|data_br if calibracao.proxima_calibracao else '—' }}</strong></div>
+        </section>
+        <h2>Observações</h2>
+        <div class="observacoes">{{ calibracao.observacoes or 'Nenhuma observação registrada.' }}</div>
+        <div class="assinaturas">
+            <div>Responsável técnico</div>
+            <div>Representante do cliente</div>
+        </div>
+    </article>
+</body>
+</html>

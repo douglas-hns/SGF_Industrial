@@ -489,7 +489,7 @@
                                     </td>
 
                                     <td class="preco">
-                                        R$ {{ "%.2f"|format(produto["preco_venda"] or 0) }}
+                                        {{ produto["preco_venda"]|moeda_br }}
                                     </td>
 
                                     <td>

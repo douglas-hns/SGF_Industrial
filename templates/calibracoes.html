@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block titulo %}Calibrações - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+* { box-sizing:border-box; }
+.pagina-calibracoes { width:100%; }
+.topo-calibracoes { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px; padding:14px 18px; background:#C5D5E8; border-radius:6px; }
+.topo-calibracoes h1 { color:#1E293B; margin:0 0 4px; font-size:22px; font-weight:600; }
+.topo-calibracoes p { color:#46566A; margin:0; font-size:14px; }
+.card-calibracoes { background:#FFFFFF; border:1px solid #DCE3EC; border-radius:12px; padding:22px; margin-bottom:20px; box-shadow:0 4px 14px rgba(23,54,93,0.05); }
+.titulo-calibracoes { background:#E8EEF5; border-radius:5px; padding:12px 15px; margin-bottom:18px; }
+.titulo-calibracoes h2 { color:#1E3A5F; margin:0 0 4px; font-size:19px; }
+.titulo-calibracoes p { color:#718096; margin:0; font-size:13px; }
+.grade-calibracao { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 20px; }
+.campo-calibracao label { display:block; margin-bottom:7px; color:#34465B; font-size:13px; font-weight:600; }
+.campo-calibracao input,.campo-calibracao select,.campo-calibracao textarea { width:100%; padding:10px 12px; border:1px solid #B8CADD; border-radius:6px; background:#FFFFFF; color:#263445; font:13px Arial,sans-serif; }
+.campo-calibracao textarea { min-height:88px; resize:vertical; }
+.campo-calibracao-completo,.acoes-calibracao { grid-column:1/-1; }
+.acoes-calibracao { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.botao-calibracao,.botao-cancelar-calibracao,.acao-calibracao { display:inline-block; padding:9px 14px; border:0; border-radius:6px; font:600 13px Arial,sans-serif; text-decoration:none; cursor:pointer; }
+.botao-calibracao { background:#17365D; color:#FFFFFF; }
+.botao-calibracao:hover { background:#245184; }
+.botao-cancelar-calibracao { background:#E8EEF5; color:#17365D; }
+.erro-calibracao { padding:12px 15px; margin-bottom:16px; background:#FDE8E8; color:#B42318; border:1px solid #F5C2C2; border-radius:7px; font-size:13px; }
+.cabecalho-lista-calibracao { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.contador-calibracao { color:#17365D; background:#E5EDF7; padding:7px 12px; border-radius:20px; font-size:12px; font-weight:bold; }
+.tabela-calibracoes-container { overflow-x:auto; }
+.tabela-calibracoes { width:100%; min-width:1050px; border-collapse:collapse; }
+.tabela-calibracoes th { padding:12px; text-align:left; background:#DCE7F3; color:#17365D; border:1px solid #B8CADD; font-size:13px; }
+.tabela-calibracoes td { padding:12px; border:1px solid #D5DFEA; color:#334155; font-size:13px; vertical-align:middle; }
+.tabela-calibracoes tbody tr:nth-child(even) { background:#F4F7FB; }
+.tabela-calibracoes tbody tr:hover { background:#EAF1F9; }
+.selo-calibracao { display:inline-block; padding:6px 9px; border-radius:20px; font-size:11px; font-weight:bold; white-space:nowrap; }
+.situacao-recebido { color:#1D4ED8; background:#DBEAFE; }
+.situacao-em-calibracao { color:#9A3412; background:#FFEDD5; }
+.situacao-aguardando-aprovacao { color:#7E22CE; background:#F3E8FF; }
+.situacao-concluida,.situacao-entregue { color:#15803D; background:#DCFCE7; }
+.situacao-cancelada { color:#B91C1C; background:#FEE2E2; }
+.resultado-pendente { color:#475569; background:#E2E8F0; }
+.resultado-aprovado { color:#15803D; background:#DCFCE7; }
+.resultado-reprovado { color:#B91C1C; background:#FEE2E2; }
+.resultado-ajuste-necessario { color:#9A3412; background:#FFEDD5; }
+.acoes-lista-calibracao { display:flex; gap:6px; flex-wrap:wrap; }
+.acao-editar-calibracao { color:#17365D; background:#E5EDF7; }
+.acao-imprimir-calibracao { color:#0F766E; background:#CCFBF1; }
+.vazio-calibracao { padding:24px !important; text-align:center; color:#718096 !important; }
+@media(max-width:700px) { .grade-calibracao { grid-template-columns:1fr; } .campo-calibracao-completo,.acoes-calibracao { grid-column:auto; } .card-calibracoes { padding:17px; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="pagina-calibracoes">
+    <header class="topo-calibracoes">
+        <div>
+            <h1>Calibrações de equipamentos</h1>
+            <p>Registre os equipamentos recebidos dos clientes e acompanhe cada serviço.</p>
+        </div>
+    </header>
+
+    <section class="card-calibracoes">
+        <div class="titulo-calibracoes">
+            <h2>{% if editar %}Atualizar calibração{% else %}Registrar nova calibração{% endif %}</h2>
+            <p>Identifique o cliente e o equipamento para manter o histórico pelo número de série.</p>
+        </div>
+        {% if erro %}<div class="erro-calibracao" role="alert">{{ erro }}</div>{% endif %}
+        {% if clientes %}
+            {% include "_form_calibracao.html" %}
+        {% else %}
+            <p>Cadastre um cliente antes de registrar uma calibração.</p>
+        {% endif %}
+    </section>
+
+    <section class="card-calibracoes">
+        <div class="titulo-calibracoes cabecalho-lista-calibracao">
+            <div>
+                <h2>Histórico de calibrações</h2>
+                <p>Consulte os serviços, resultados e datas previstas para a próxima calibração.</p>
+            </div>
+            <span class="contador-calibracao">{{ registros|length }} registro(s)</span>
+        </div>
+        <div class="tabela-calibracoes-container">
+            <table class="tabela-calibracoes">
+                <thead>
+                    <tr>
+                        <th>Cliente</th><th>Equipamento</th><th>Número de série</th>
+                        <th>Entrada</th><th>Técnico</th><th>Resultado</th>
+                        <th>Situação</th><th>Próxima calibração</th><th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for registro in registros %}
+                    <tr>
+                        <td>{{ registro.cliente_nome }}</td>
+                        <td><strong>{{ registro.nome_equipamento }}</strong><br>{{ registro.marca or '' }} {{ registro.modelo or '' }}{% if registro.tipo_gas %}<br>Gás: {{ registro.tipo_gas }}{% endif %}</td>
+                        <td>{{ registro.numero_serie }}</td>
+                        <td>{{ registro.data_entrada|data_br }}</td>
+                        <td>{{ registro.tecnico_responsavel or 'Não definido' }}</td>
+                        <td><span class="selo-calibracao resultado-{{ registro.resultado|lower|replace(' ', '-')|replace('á','a')|replace('é','e')|replace('í','i')|replace('ó','o')|replace('ú','u')|replace('ç','c') }}">{{ registro.resultado }}</span></td>
+                        <td><span class="selo-calibracao situacao-{{ registro.situacao|lower|replace(' ', '-')|replace('ã','a')|replace('ç','c')|replace('í','i') }}">{{ registro.situacao }}</span></td>
+                        <td>{{ registro.proxima_calibracao|data_br if registro.proxima_calibracao else '—' }}</td>
+                        <td>
+                            <div class="acoes-lista-calibracao">
+                                <a class="acao-calibracao acao-editar-calibracao" href="{{ url_for('editar_calibracao', calibracao_id=registro.id) }}">Editar</a>
+                                <a class="acao-calibracao acao-imprimir-calibracao" href="{{ url_for('imprimir_calibracao', calibracao_id=registro.id) }}" target="_blank" rel="noopener">Imprimir ficha</a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="9" class="vazio-calibracao">Nenhuma calibração registrada.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}

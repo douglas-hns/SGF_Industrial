@@ -1,10 +1,46 @@
-from flask import Flask, render_template, render_template_string, request, redirect, url_for, session
+from flask import Flask, render_template, render_template_string, request, redirect, url_for, session, send_file, jsonify
 from werkzeug.security import check_password_hash
 from pathlib import Path
 from banco import conectar, criar_tabelas
-from datetime import date
+from excel_exportacao import construir_planilha_excel
+from datetime import date, datetime
 
 app = Flask(__name__)
+
+
+def formatar_numero_br(valor):
+    try:
+        return "{:,.2f}".format(float(valor or 0)).replace(",", "X").replace(".", ",").replace("X", ".")
+    except (TypeError, ValueError):
+        return valor
+
+
+def formatar_moeda_br(valor):
+    return f"R$ {formatar_numero_br(valor)}"
+
+
+def formatar_data_br(valor):
+    if not valor:
+        return "—"
+    try:
+        return date.fromisoformat(str(valor)[:10]).strftime("%d/%m/%Y")
+    except (TypeError, ValueError):
+        return valor
+
+
+def formatar_mes_br(valor):
+    try:
+        ano, mes = str(valor).split("-")[:2]
+        datetime.strptime(f"{ano}-{mes}", "%Y-%m")
+        return f"{mes}/{ano}"
+    except (TypeError, ValueError):
+        return valor
+
+
+app.jinja_env.filters["numero_br"] = formatar_numero_br
+app.jinja_env.filters["moeda_br"] = formatar_moeda_br
+app.jinja_env.filters["data_br"] = formatar_data_br
+app.jinja_env.filters["mes_br"] = formatar_mes_br
 
 app.secret_key = (
     Path.home() / ".sgf_industrial_secret_key"
@@ -68,17 +104,56 @@ def proteger_paginas():
 
     # Logistica: apenas produtos e movimentacoes de estoque
     if perfil == "Logistica":
-        if request.endpoint in ("produtos", "movimentacoes_estoque"):
+        if request.endpoint in ("produtos", "movimentacoes_estoque", "exportar_excel"):
             return
 
     
     # Comercial: apenas consulta de vendas
     if perfil == "Comercial":
+        if request.endpoint == "exportar_excel":
+            return
+        if request.endpoint == "api_dashboard_vendas":
+            return
         if request.endpoint == "vendas" and request.method == "GET":
             return
 
     # Bloqueia todas as demais paginas
     return "Acesso negado. Voce nao tem permissao para acessar esta pagina.", 403
+
+
+@app.route("/exportar-excel", methods=["POST"])
+def exportar_excel():
+    if request.content_length and request.content_length > 5 * 1024 * 1024:
+        return "O arquivo selecionado é grande demais para exportar.", 413
+
+    dados = request.get_json(silent=True) or {}
+    planilhas = dados.get("planilhas")
+    if not isinstance(planilhas, list) or not planilhas or len(planilhas) > 20:
+        return "Não há tabelas disponíveis para exportar.", 400
+
+    for planilha in planilhas:
+        if not isinstance(planilha, dict) or not isinstance(planilha.get("linhas"), list):
+            return "Os dados da planilha estão inválidos.", 400
+        linhas = planilha["linhas"]
+        if len(linhas) > 10001 or any(
+            not isinstance(linha, list) or len(linha) > 100
+            or any(len(str(valor or "")) > 10000 for valor in linha)
+            for linha in linhas
+        ):
+            return "A tabela excede os limites de exportação.", 413
+
+    try:
+        arquivo = construir_planilha_excel(planilhas)
+    except ValueError as erro:
+        return str(erro), 400
+
+    nome_arquivo = f"SGF_Exportacao_{date.today().isoformat()}.xlsx"
+    return send_file(
+        arquivo,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=nome_arquivo
+    )
 
 
 
@@ -185,257 +260,10 @@ def editar_cliente(id):
     if cliente is None:
         return "Cliente não encontrado.", 404
 
-    return render_template_string("""
-        <!DOCTYPE html>
-<html lang="pt-br">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Editar cliente - SGF Industrial</title>
-
-    <style>
-        * {
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: Arial, sans-serif;
-            background: #F1F4F9;
-            color: #263445;
-            margin: 0;
-            padding: 30px;
-        }
-
-        .container {
-            max-width: 1000px;
-            margin: auto;
-        }
-
-        .topo {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 15px;
-            margin-bottom: 25px;
-        }
-
-        h1 {
-            color: #17365D;
-            font-size: 28px;
-            margin: 0 0 8px;
-        }
-
-        .subtitulo {
-            color: #718096;
-            font-size: 14px;
-            margin: 0;
-        }
-
-        .voltar,
-        .cancelar {
-            display: inline-block;
-            background: white;
-            color: #17365D;
-            border: 1px solid #DCE3EC;
-            border-radius: 7px;
-            padding: 12px 18px;
-            font-size: 14px;
-            font-weight: bold;
-            text-decoration: none;
-        }
-
-        .voltar:hover,
-        .cancelar:hover {
-            background: #EAF0F7;
-        }
-
-        .card {
-            background: white;
-            border-radius: 12px;
-            box-shadow: 0 3px 12px rgba(20, 45, 75, 0.06);
-            overflow: hidden;
-        }
-
-        .cabecalho-card {
-            background: #C5D5E8;
-            padding: 22px 25px;
-            border-bottom: 1px solid #B8CBE0;
-        }
-
-        .cabecalho-card h2 {
-            color: #17365D;
-            font-size: 20px;
-            margin: 0 0 6px;
-            overflow-wrap: anywhere;
-        }
-
-        .cabecalho-card p {
-            color: #46566A;
-            font-size: 13px;
-            margin: 0;
-        }
-
-        form {
-            padding: 25px;
-        }
-
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 20px;
-        }
-
-        .campo {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-
-        label {
-            color: #46566A;
-            font-size: 13px;
-            font-weight: bold;
-        }
-
-        input {
-            width: 100%;
-            background: #F4F7FB;
-            color: #263445;
-            border: 1px solid #DCE3EC;
-            border-radius: 7px;
-            padding: 12px;
-            font-family: inherit;
-            font-size: 14px;
-        }
-
-        input:focus {
-            outline: none;
-            background: white;
-            border-color: #2864A5;
-            box-shadow: 0 0 0 3px rgba(40, 100, 165, 0.10);
-        }
-
-        .campo-completo {
-            grid-column: 1 / -1;
-        }
-
-        .acoes {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 12px;
-            margin-top: 28px;
-            padding-top: 22px;
-            border-top: 1px solid #DCE3EC;
-        }
-
-        .salvar {
-            background: #17365D;
-            color: white;
-            border: none;
-            border-radius: 7px;
-            padding: 13px 22px;
-            font-family: inherit;
-            font-size: 14px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-
-        .salvar:hover {
-            background: #245184;
-        }
-
-        @media (max-width: 650px) {
-            body {
-                padding: 15px;
-            }
-
-            h1 {
-                font-size: 23px;
-            }
-
-            .form-grid {
-                grid-template-columns: 1fr;
-            }
-
-            form,
-            .cabecalho-card {
-                padding: 18px;
-            }
-        }
-    </style>
-</head>
-
-<body>
-    <div class="container">
-        <div class="topo">
-            <div>
-                <h1>Editar cliente</h1>
-                <p class="subtitulo">
-                    Atualize as informações do cadastro.
-                </p>
-            </div>
-
-            <a class="voltar" href="{{ url_for('clientes') }}">
-                ← Voltar aos clientes
-            </a>
-        </div>
-
-        <div class="card">
-            <div class="cabecalho-card">
-                <h2>{{ cliente['nome'] }}</h2>
-                <p>Confira os dados antes de salvar as alterações.</p>
-            </div>
-
-            <form method="POST">
-                <div class="form-grid">
-                    <div class="campo">
-                        <label for="nome">Nome do cliente (obrigatório)</label>
-                        <input id="nome" name="nome"
-                               value="{{ cliente['nome'] }}" required>
-                    </div>
-
-                    <div class="campo">
-                        <label for="documento">CPF/CNPJ</label>
-                        <input id="documento" name="documento"
-                               value="{{ cliente['documento'] or '' }}">
-                    </div>
-
-                    <div class="campo">
-                        <label for="telefone">Telefone</label>
-                        <input id="telefone" name="telefone" type="tel"
-                               value="{{ cliente['telefone'] or '' }}">
-                    </div>
-
-                    <div class="campo">
-                        <label for="email">E-mail</label>
-                        <input id="email" name="email" type="email"
-                               value="{{ cliente['email'] or '' }}">
-                    </div>
-
-                    <div class="campo campo-completo">
-                        <label for="endereco">Endereço</label>
-                        <input id="endereco" name="endereco"
-                               value="{{ cliente['endereco'] or '' }}">
-                    </div>
-                </div>
-
-                <div class="acoes">
-                    <button class="salvar" type="submit">
-                        Salvar alterações
-                    </button>
-
-                    <a class="cancelar" href="{{ url_for('clientes') }}">
-                        Cancelar
-                    </a>
-                </div>
-            </form>
-        </div>
-    </div>
-</body>
-</html>
-    """, cliente=cliente)
+    return render_template(
+        "editar_cliente.html",
+        cliente=cliente
+    )
 
 
 # ==========================================
@@ -564,276 +392,10 @@ def editar_equipamento(id):
     if equipamento is None:
         return "Equipamento não encontrado.", 404
 
-    return render_template_string("""
-    <!DOCTYPE html>
-    <html lang="pt-BR">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Editar Equipamento | SGF Industrial</title>
-
-        <style>
-            * {
-                box-sizing: border-box;
-            }
-
-            body {
-                margin: 0;
-                padding: 35px 20px;
-                font-family: Arial, sans-serif;
-                background: #F1F4F9;
-                color: #243449;
-            }
-
-            .container {
-                max-width: 1050px;
-                margin: 0 auto;
-            }
-
-            .cabecalho {
-                background: #E5EDF7;
-                border-left: 6px solid #17365D;
-                padding: 24px 28px;
-                border-radius: 10px;
-                margin-bottom: 24px;
-            }
-
-            .cabecalho h1 {
-                margin: 0 0 8px;
-                color: #17365D;
-                font-size: 27px;
-            }
-
-            .cabecalho p {
-                margin: 0;
-                color: #64748B;
-                font-size: 14px;
-            }
-
-            .card {
-                background: white;
-                border: 1px solid #E0E6EF;
-                border-radius: 12px;
-                padding: 30px;
-                box-shadow: 0 4px 15px rgba(20, 45, 75, 0.05);
-            }
-
-            .card h2 {
-                color: #17365D;
-                font-size: 19px;
-                margin: 0 0 8px;
-            }
-
-            .descricao {
-                color: #718096;
-                font-size: 13px;
-                margin-bottom: 25px;
-            }
-
-            .form-grid {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 20px;
-            }
-
-            .campo {
-                display: flex;
-                flex-direction: column;
-            }
-
-            .campo-completo {
-                grid-column: 1 / -1;
-            }
-
-            label {
-                font-size: 13px;
-                font-weight: bold;
-                color: #34465D;
-                margin-bottom: 8px;
-            }
-
-            input, select {
-                width: 100%;
-                padding: 12px 13px;
-                border: 1px solid #D5DFEA;
-                border-radius: 7px;
-                font-family: inherit;
-                font-size: 14px;
-                color: #243449;
-                background: #FFFFFF;
-            }
-
-            input:focus, select:focus {
-                outline: none;
-                border-color: #2474B8;
-                box-shadow: 0 0 0 3px rgba(36, 116, 184, 0.10);
-            }
-
-            .acoes {
-                display: flex;
-                gap: 12px;
-                flex-wrap: wrap;
-                margin-top: 30px;
-                padding-top: 22px;
-                border-top: 1px solid #EDF0F4;
-            }
-
-            .btn-salvar {
-                border: none;
-                background: #17365D;
-                color: white;
-                padding: 13px 23px;
-                font-size: 14px;
-                font-weight: bold;
-                border-radius: 7px;
-                cursor: pointer;
-            }
-
-            .btn-salvar:hover {
-                background: #2474B8;
-            }
-
-            .btn-cancelar {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: #F1F4F9;
-                border: 1px solid #D5DFEA;
-                color: #34465D;
-                padding: 12px 23px;
-                font-size: 14px;
-                font-weight: bold;
-                border-radius: 7px;
-                text-decoration: none;
-            }
-
-            .btn-cancelar:hover {
-                background: #E2E8F0;
-            }
-
-            @media (max-width: 650px) {
-                body {
-                    padding: 15px;
-                }
-
-                .card {
-                    padding: 20px;
-                }
-
-                .form-grid {
-                    grid-template-columns: 1fr;
-                }
-
-                .campo-completo {
-                    grid-column: auto;
-                }
-
-                .cabecalho h1 {
-                    font-size: 23px;
-                }
-            }
-        </style>
-    </head>
-
-    <body>
-        <div class="container">
-
-            <div class="cabecalho">
-                <h1>Editar Equipamento</h1>
-                <p>Atualize as informações do equipamento cadastrado.</p>
-            </div>
-
-            <div class="card">
-                <h2>Informações do equipamento</h2>
-                <p class="descricao">
-                    Confira os dados abaixo e realize as alterações necessárias.
-                </p>
-
-                <form method="POST">
-                    <div class="form-grid">
-
-                        <div class="campo campo-completo">
-                            <label for="nome">Nome do equipamento *</label>
-                            <input id="nome" name="nome"
-                                   value="{{ equipamento['nome'] }}"
-                                   required>
-                        </div>
-
-                        <div class="campo">
-                            <label for="marca">Marca</label>
-                            <input id="marca" name="marca"
-                                   value="{{ equipamento['marca'] or '' }}">
-                        </div>
-
-                        <div class="campo">
-                            <label for="modelo">Modelo</label>
-                            <input id="modelo" name="modelo"
-                                   value="{{ equipamento['modelo'] or '' }}">
-                        </div>
-
-                        <div class="campo">
-                            <label for="numero_serie">Número de série</label>
-                            <input id="numero_serie" name="numero_serie"
-                                   value="{{ equipamento['numero_serie'] or '' }}">
-                        </div>
-
-                        <div class="campo">
-                            <label for="tipo_gas">Tipo de gás</label>
-                            <input id="tipo_gas" name="tipo_gas"
-                                   value="{{ equipamento['tipo_gas'] or '' }}">
-                        </div>
-
-                        <div class="campo campo-completo">
-                            <label for="situacao">Situação do equipamento</label>
-                            <select id="situacao" name="situacao">
-                                {% for opcao in ['Disponível', 'Alugado', 'Em manutenção'] %}
-                                    <option value="{{ opcao }}"
-                                        {% if equipamento['situacao'] == opcao %}selected{% endif %}>
-                                        {{ opcao }}
-                                    </option>
-                                {% endfor %}
-                            </select>
-                        </div>
-
-                        <div class="campo">
-                            <label for="valor_diaria">Valor da diária (R$)</label>
-                            <input id="valor_diaria" type="number"
-                                   step="0.01" min="0" name="valor_diaria"
-                                   value="{{ equipamento['valor_diaria'] or 0 }}">
-                        </div>
-
-                        <div class="campo">
-                            <label for="valor_semanal">Valor semanal (R$)</label>
-                            <input id="valor_semanal" type="number"
-                                   step="0.01" min="0" name="valor_semanal"
-                                   value="{{ equipamento['valor_semanal'] or 0 }}">
-                        </div>
-
-                        <div class="campo">
-                            <label for="valor_mensal">Valor mensal (R$)</label>
-                            <input id="valor_mensal" type="number"
-                                   step="0.01" min="0" name="valor_mensal"
-                                   value="{{ equipamento['valor_mensal'] or 0 }}">
-                        </div>
-
-                    </div>
-
-                    <div class="acoes">
-                        <button type="submit" class="btn-salvar">
-                            Salvar alterações
-                        </button>
-
-                        <a href="/equipamentos" class="btn-cancelar">
-                            Cancelar
-                        </a>
-                    </div>
-                </form>
-            </div>
-
-        </div>
-    </body>
-    </html>
-    """, equipamento=equipamento)
+    return render_template(
+        "editar_equipamento.html",
+        equipamento=equipamento
+    )
 
 # ==========================================
 # CADASTRO DE PRODUTOS
@@ -1049,49 +611,1011 @@ def movimentacoes_estoque():
 # PAINEL PRINCIPAL
 # ==========================================
 
+
+@app.route("/rh", methods=["GET", "POST"])
+def recursos_humanos():
+    from datetime import datetime
+    from hmac import compare_digest
+    from math import isfinite
+    from secrets import token_urlsafe
+
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+    secao = request.args.get("secao", "inicio")
+    if secao not in ("inicio", "colaboradores", "ponto_beneficios", "comissoes"):
+        secao = "inicio"
+
+    if request.method == "POST":
+        token = request.form.get("csrf_token", "")
+        token_esperado = session.get("csrf_rh", "")
+        if not token or not token_esperado or not compare_digest(
+            token, token_esperado
+        ):
+            conexao.close()
+            return "Solicitação não autorizada.", 403
+
+        acao = request.form.get("acao", "")
+
+        if acao == "percentual_comissao":
+            try:
+                percentual = float(
+                    request.form.get("percentual_comissao", "")
+                )
+                percentual_locacao_texto = request.form.get(
+                    "percentual_comissao_locacao", ""
+                ).strip()
+                percentual_locacao = (
+                    float(percentual_locacao_texto)
+                    if percentual_locacao_texto else None
+                )
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Informe percentuais válidos.", 400
+
+            base_comissao = request.form.get("base_comissao", "empresa").strip()
+
+            if (
+                not isfinite(percentual) or percentual < 0 or percentual > 100
+                or (percentual_locacao is not None and (
+                    not isfinite(percentual_locacao)
+                    or percentual_locacao < 0
+                    or percentual_locacao > 100
+                ))
+            ):
+                conexao.close()
+                return "Os percentuais devem ficar entre 0 e 100.", 400
+            if base_comissao not in ("empresa", "individual"):
+                conexao.close()
+                return "Selecione uma base válida para a comissão de vendas.", 400
+
+            configuracao = conexao.execute("""
+                SELECT empresa_id FROM rh_configuracoes
+                WHERE empresa_id = ?
+            """, (empresa_id,)).fetchone()
+
+            if configuracao:
+                conexao.execute("""
+                    UPDATE rh_configuracoes
+                    SET percentual_comissao = ?,
+                        base_comissao = ?,
+                        percentual_comissao_locacao = ?
+                    WHERE empresa_id = ?
+                """, (
+                    percentual, base_comissao,
+                    percentual_locacao, empresa_id
+                ))
+            else:
+                conexao.execute("""
+                    INSERT INTO rh_configuracoes (
+                        empresa_id, percentual_comissao, base_comissao,
+                        percentual_comissao_locacao
+                    )
+                    VALUES (?, ?, ?, ?)
+                """, (
+                    empresa_id, percentual, base_comissao,
+                    percentual_locacao
+                ))
+
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("recursos_humanos", secao="comissoes"))
+
+        if acao == "colaborador":
+            from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+            nome = request.form.get("nome", "").strip()
+            documento = request.form.get("documento", "").strip()
+            cargo = request.form.get("cargo", "").strip()
+            data_admissao = request.form.get("data_admissao", "").strip()
+            telefone = request.form.get("telefone", "").strip()
+            tipo_contratacao = request.form.get("tipo_contratacao", "").strip().upper()
+            try:
+                remuneracao_mensal = Decimal(
+                    request.form.get("remuneracao_mensal", "").strip().replace(",", ".")
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            except (InvalidOperation, TypeError, ValueError):
+                conexao.close()
+                return "Informe uma remuneração mensal válida.", 400
+            comissionado = 1 if request.form.get("comissionado") == "1" else 0
+            comissionado_locacao = (
+                1 if request.form.get("comissionado_locacao") == "1" else 0
+            )
+
+            if not nome or not cargo:
+                conexao.close()
+                return "Informe o nome e o cargo do colaborador.", 400
+            if tipo_contratacao not in ("CLT", "PJ"):
+                conexao.close()
+                return "Selecione se o colaborador é CLT ou PJ.", 400
+            if not remuneracao_mensal.is_finite() or remuneracao_mensal < 0:
+                conexao.close()
+                return "A remuneração mensal deve ser um valor válido e não negativo.", 400
+
+            conexao.execute("""
+                INSERT INTO colaboradores (
+                    empresa_id, nome, documento, cargo,
+                    data_admissao, telefone, tipo_contratacao,
+                    remuneracao_mensal, situacao, comissionado,
+                    comissionado_locacao
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Ativo', ?, ?)
+            """, (
+                empresa_id, nome, documento, cargo,
+                data_admissao or None, telefone, tipo_contratacao,
+                float(remuneracao_mensal), comissionado, comissionado_locacao
+            ))
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("recursos_humanos", secao="colaboradores"))
+
+        if acao == "comissoes_colaborador":
+            try:
+                colaborador_id = int(request.form.get("colaborador_id", ""))
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Colaborador inválido.", 400
+
+            atualizado = conexao.execute("""
+                UPDATE colaboradores
+                SET comissionado = ?, comissionado_locacao = ?
+                WHERE id = ? AND empresa_id = ?
+            """, (
+                1 if request.form.get("comissionado") == "1" else 0,
+                1 if request.form.get("comissionado_locacao") == "1" else 0,
+                colaborador_id, empresa_id
+            ))
+            if not atualizado.rowcount:
+                conexao.close()
+                return "Colaborador não encontrado.", 404
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("recursos_humanos", secao="colaboradores"))
+
+        if acao == "situacao_colaborador":
+            try:
+                colaborador_id = int(request.form.get("colaborador_id", ""))
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Colaborador inválido.", 400
+
+            situacao = request.form.get("situacao", "").strip()
+            if situacao not in ("Ativo", "Inativo"):
+                conexao.close()
+                return "Situação inválida para o colaborador.", 400
+
+            atualizado = conexao.execute("""
+                UPDATE colaboradores
+                SET situacao = ?
+                WHERE id = ? AND empresa_id = ?
+            """, (situacao, colaborador_id, empresa_id))
+            if not atualizado.rowcount:
+                conexao.close()
+                return "Colaborador não encontrado.", 404
+
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("recursos_humanos", secao="colaboradores"))
+
+        if acao == "ponto":
+            try:
+                colaborador_id = int(request.form.get("colaborador_id", ""))
+                competencia = request.form.get("competencia", "").strip()
+                datetime.strptime(competencia, "%Y-%m")
+                horas_normais = float(request.form.get("horas_normais", "0"))
+                horas_extras = float(request.form.get("horas_extras", "0"))
+                faltas_horas = float(request.form.get("faltas_horas", "0"))
+                atrasos_minutos = int(request.form.get("atrasos_minutos", "0"))
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Confira o colaborador, o mês e os valores informados.", 400
+
+            valores = (
+                horas_normais, horas_extras, faltas_horas
+            )
+            if (
+                colaborador_id <= 0
+                or atrasos_minutos < 0
+                or any(not isfinite(valor) or valor < 0 for valor in valores)
+            ):
+                conexao.close()
+                return "Os valores do ponto devem ser iguais ou maiores que zero.", 400
+
+            colaborador = conexao.execute("""
+                SELECT id FROM colaboradores
+                WHERE id = ? AND empresa_id = ?
+            """, (colaborador_id, empresa_id)).fetchone()
+            if colaborador is None:
+                conexao.close()
+                return "Colaborador não encontrado.", 404
+
+            observacoes = request.form.get("observacoes", "").strip()
+            registro = conexao.execute("""
+                SELECT id FROM rh_ponto
+                WHERE empresa_id = ? AND colaborador_id = ?
+                  AND competencia = ?
+            """, (empresa_id, colaborador_id, competencia)).fetchone()
+
+            if registro:
+                conexao.execute("""
+                    UPDATE rh_ponto
+                    SET horas_normais = ?, horas_extras = ?,
+                        faltas_horas = ?, atrasos_minutos = ?,
+                        observacoes = ?
+                    WHERE id = ? AND empresa_id = ?
+                """, (
+                    horas_normais, horas_extras, faltas_horas,
+                    atrasos_minutos, observacoes, registro["id"], empresa_id
+                ))
+            else:
+                conexao.execute("""
+                    INSERT INTO rh_ponto (
+                        empresa_id, colaborador_id, competencia,
+                        horas_normais, horas_extras, faltas_horas,
+                        atrasos_minutos, observacoes
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    empresa_id, colaborador_id, competencia,
+                    horas_normais, horas_extras, faltas_horas,
+                    atrasos_minutos, observacoes
+                ))
+
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("recursos_humanos", secao="ponto_beneficios"))
+
+        if acao == "beneficios":
+            try:
+                colaborador_id = int(request.form.get("colaborador_id", ""))
+                competencia = request.form.get("competencia", "").strip()
+                datetime.strptime(competencia, "%Y-%m")
+                vale_transporte = float(
+                    request.form.get("vale_transporte", "0")
+                )
+                vale_alimentacao = float(
+                    request.form.get("vale_alimentacao", "0")
+                )
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Confira o colaborador, o mês e os valores dos benefícios.", 400
+
+            if (
+                colaborador_id <= 0
+                or not isfinite(vale_transporte)
+                or not isfinite(vale_alimentacao)
+                or vale_transporte < 0
+                or vale_alimentacao < 0
+            ):
+                conexao.close()
+                return "Os valores dos benefícios devem ser iguais ou maiores que zero.", 400
+
+            colaborador = conexao.execute("""
+                SELECT id FROM colaboradores
+                WHERE id = ? AND empresa_id = ?
+            """, (colaborador_id, empresa_id)).fetchone()
+            if colaborador is None:
+                conexao.close()
+                return "Colaborador não encontrado.", 404
+
+            observacoes = request.form.get("observacoes_beneficios", "").strip()
+            tipos_lancados = {
+                registro["tipo"]
+                for registro in conexao.execute("""
+                    SELECT tipo FROM rh_beneficios_lancamentos
+                    WHERE empresa_id = ? AND competencia = ?
+                """, (empresa_id, competencia)).fetchall()
+            }
+            tipos_lancados_colaborador = {
+                registro["tipo"]
+                for registro in conexao.execute("""
+                    SELECT tipo FROM rh_beneficios_contas_pagar
+                    WHERE empresa_id = ? AND colaborador_id = ?
+                      AND competencia = ?
+                """, (empresa_id, colaborador_id, competencia)).fetchall()
+            }
+            tipos_bloqueados = tipos_lancados | tipos_lancados_colaborador
+            existente = conexao.execute("""
+                SELECT id, vale_transporte, vale_alimentacao
+                FROM rh_beneficios
+                WHERE empresa_id = ? AND colaborador_id = ?
+                  AND competencia = ?
+            """, (empresa_id, colaborador_id, competencia)).fetchone()
+
+            if existente:
+                if (
+                    "Vale-transporte" in tipos_bloqueados
+                    and round(float(existente["vale_transporte"]), 2)
+                    != round(vale_transporte, 2)
+                ):
+                    conexao.close()
+                    return "O vale-transporte deste mês já foi lançado e não pode ser alterado.", 409
+                if (
+                    "Vale-alimentação" in tipos_bloqueados
+                    and round(float(existente["vale_alimentacao"]), 2)
+                    != round(vale_alimentacao, 2)
+                ):
+                    conexao.close()
+                    return "O vale-alimentação deste mês já foi lançado e não pode ser alterado.", 409
+            else:
+                if "Vale-transporte" in tipos_lancados and vale_transporte > 0:
+                    conexao.close()
+                    return "O total de vale-transporte deste mês já foi lançado.", 409
+                if "Vale-alimentação" in tipos_lancados and vale_alimentacao > 0:
+                    conexao.close()
+                    return "O total de vale-alimentação deste mês já foi lançado.", 409
+
+            if existente:
+                conexao.execute("""
+                    UPDATE rh_beneficios
+                    SET vale_transporte = ?, vale_alimentacao = ?,
+                        observacoes = ?
+                    WHERE id = ? AND empresa_id = ?
+                """, (
+                    vale_transporte, vale_alimentacao, observacoes,
+                    existente["id"], empresa_id
+                ))
+            else:
+                conexao.execute("""
+                    INSERT INTO rh_beneficios (
+                        empresa_id, colaborador_id, competencia,
+                        vale_transporte, vale_alimentacao, observacoes
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (
+                    empresa_id, colaborador_id, competencia,
+                    vale_transporte, vale_alimentacao, observacoes
+                ))
+
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for(
+                "recursos_humanos", secao="ponto_beneficios",
+                mes_beneficios=competencia
+            ))
+
+        if acao == "lancar_beneficios":
+            competencia = request.form.get("competencia", "").strip()
+            try:
+                datetime.strptime(competencia, "%Y-%m")
+                vencimento_transporte = request.form.get(
+                    "vencimento_transporte", ""
+                ).strip()
+                vencimento_alimentacao = request.form.get(
+                    "vencimento_alimentacao", ""
+                ).strip()
+                if vencimento_transporte:
+                    datetime.strptime(vencimento_transporte, "%Y-%m-%d")
+                if vencimento_alimentacao:
+                    datetime.strptime(vencimento_alimentacao, "%Y-%m-%d")
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Confira o mês de referência e as datas de vencimento.", 400
+
+            conexao.execute("BEGIN IMMEDIATE")
+            tipos_lancados_legados = {
+                registro["tipo"]
+                for registro in conexao.execute("""
+                SELECT tipo FROM rh_beneficios_lancamentos
+                WHERE empresa_id = ? AND competencia = ?
+                """, (empresa_id, competencia)).fetchall()
+            }
+            registros_beneficios = conexao.execute("""
+                SELECT b.*, c.nome AS colaborador_nome
+                FROM rh_beneficios AS b
+                JOIN colaboradores AS c
+                  ON c.id = b.colaborador_id AND c.empresa_id = b.empresa_id
+                WHERE b.empresa_id = ? AND b.competencia = ?
+                ORDER BY c.nome
+            """, (empresa_id, competencia)).fetchall()
+
+            pendentes = []
+            for beneficio in registros_beneficios:
+                for tipo, campo_valor, vencimento in (
+                    ("Vale-transporte", "vale_transporte", vencimento_transporte),
+                    ("Vale-alimentação", "vale_alimentacao", vencimento_alimentacao),
+                ):
+                    valor = float(beneficio[campo_valor] or 0)
+                    if valor <= 0 or tipo in tipos_lancados_legados:
+                        continue
+
+                    ja_lancado = conexao.execute("""
+                        SELECT id FROM rh_beneficios_contas_pagar
+                        WHERE empresa_id = ? AND colaborador_id = ?
+                          AND competencia = ? AND tipo = ?
+                    """, (
+                        empresa_id, beneficio["colaborador_id"],
+                        competencia, tipo
+                    )).fetchone()
+                    if not ja_lancado:
+                        pendentes.append((beneficio, tipo, valor, vencimento))
+
+            if not pendentes:
+                conexao.rollback()
+                conexao.close()
+                return "Não há benefícios pendentes de lançamento neste mês.", 409
+
+            if any(not vencimento for _, _, _, vencimento in pendentes):
+                conexao.rollback()
+                conexao.close()
+                return "Informe o vencimento de cada benefício com valor pendente.", 400
+
+            try:
+                for beneficio, tipo, valor, vencimento in pendentes:
+                    cursor_conta = conexao.execute("""
+                        INSERT INTO contas_pagar (
+                            empresa_id, descricao, categoria, fornecedor,
+                            valor, data_emissao, data_vencimento,
+                            situacao, observacoes
+                        )
+                        VALUES (?, ?, 'Benefícios', ?, ?, ?, ?, 'Pendente', ?)
+                    """, (
+                        empresa_id,
+                        f"{tipo} - {beneficio['colaborador_nome']} - {competencia}",
+                        beneficio["colaborador_nome"],
+                        valor,
+                        date.today().isoformat(),
+                        vencimento,
+                        f"Benefício individual do colaborador "
+                        f"{beneficio['colaborador_nome']}. "
+                        "Competência e detalhamento registrados no RH."
+                    ))
+
+                    conexao.execute("""
+                        INSERT INTO rh_beneficios_contas_pagar (
+                            empresa_id, colaborador_id, competencia,
+                            tipo, conta_pagar_id
+                        )
+                        VALUES (?, ?, ?, ?, ?)
+                    """, (
+                        empresa_id, beneficio["colaborador_id"],
+                        competencia, tipo,
+                        cursor_conta.lastrowid
+                    ))
+
+                conexao.commit()
+            except Exception:
+                conexao.rollback()
+                conexao.close()
+                raise
+
+            conexao.close()
+            return redirect(url_for(
+                "recursos_humanos", secao="ponto_beneficios",
+                mes_beneficios=competencia
+            ))
+
+        if acao == "aprovar_comissoes":
+            try:
+                colaborador_id = int(request.form.get("colaborador_id", ""))
+                competencia = request.form.get("competencia", "").strip()
+                origem_comissao = request.form.get("origem_comissao", "")
+                datetime.strptime(competencia, "%Y-%m")
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Confira o colaborador e o mês das comissões.", 400
+
+            origens_validas = (
+                "vendas_individual", "vendas_empresa", "locacoes_empresa"
+            )
+            if origem_comissao not in origens_validas:
+                conexao.close()
+                return "Selecione uma origem de comissão válida.", 400
+
+            conexao.execute("BEGIN IMMEDIATE")
+            if origem_comissao == "vendas_individual":
+                pendentes = conexao.execute("""
+                    SELECT COUNT(*) AS quantidade, COALESCE(SUM(valor), 0) AS total
+                    FROM comissoes
+                    WHERE empresa_id = ? AND colaborador_id = ?
+                      AND competencia = ?
+                      AND situacao = 'Pendente de conferência'
+                      AND fechamento_id IS NULL
+                """, (empresa_id, colaborador_id, competencia)).fetchone()
+            else:
+                pendentes = conexao.execute("""
+                    SELECT COUNT(*) AS quantidade, COALESCE(SUM(valor), 0) AS total
+                    FROM rh_comissoes_itens
+                    WHERE empresa_id = ? AND colaborador_id = ?
+                      AND competencia = ? AND origem = ?
+                      AND situacao = 'Pendente de conferência'
+                      AND fechamento_id IS NULL
+                """, (
+                    empresa_id, colaborador_id, competencia, origem_comissao
+                )).fetchone()
+
+            if pendentes["quantidade"] == 0:
+                conexao.rollback()
+                conexao.close()
+                return "Não há comissões pendentes desse colaborador neste mês.", 409
+
+            colaborador = conexao.execute("""
+                SELECT nome FROM colaboradores
+                WHERE id = ? AND empresa_id = ?
+            """, (colaborador_id, empresa_id)).fetchone()
+            if colaborador is None:
+                conexao.rollback()
+                conexao.close()
+                return "Colaborador não encontrado.", 404
+
+            fechamento = conexao.execute("""
+                INSERT INTO rh_comissoes_fechamentos (
+                    empresa_id, colaborador_id, competencia, valor,
+                    quantidade_vendas, situacao, origem_comissao
+                )
+                VALUES (?, ?, ?, ?, ?, 'Conferida', ?)
+            """, (
+                empresa_id, colaborador_id, competencia,
+                float(pendentes["total"]), pendentes["quantidade"],
+                origem_comissao
+            ))
+            if origem_comissao == "vendas_individual":
+                conexao.execute("""
+                    UPDATE comissoes
+                    SET situacao = 'Conferida', fechamento_id = ?
+                    WHERE empresa_id = ? AND colaborador_id = ?
+                      AND competencia = ?
+                      AND situacao = 'Pendente de conferência'
+                      AND fechamento_id IS NULL
+                """, (
+                    fechamento.lastrowid, empresa_id,
+                    colaborador_id, competencia
+                ))
+            else:
+                conexao.execute("""
+                    UPDATE rh_comissoes_itens
+                    SET situacao = 'Conferida', fechamento_id = ?
+                    WHERE empresa_id = ? AND colaborador_id = ?
+                      AND competencia = ? AND origem = ?
+                      AND situacao = 'Pendente de conferência'
+                      AND fechamento_id IS NULL
+                """, (
+                    fechamento.lastrowid, empresa_id, colaborador_id,
+                    competencia, origem_comissao
+                ))
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("recursos_humanos", secao="comissoes"))
+
+        if acao == "lancar_comissao":
+            try:
+                fechamento_id = int(request.form.get("fechamento_id", ""))
+                vencimento = request.form.get("data_vencimento", "").strip()
+                datetime.strptime(vencimento, "%Y-%m-%d")
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Informe um vencimento válido para a comissão.", 400
+
+            conexao.execute("BEGIN IMMEDIATE")
+            fechamento = conexao.execute("""
+                SELECT f.*, c.nome AS colaborador_nome
+                FROM rh_comissoes_fechamentos AS f
+                JOIN colaboradores AS c
+                  ON c.id = f.colaborador_id AND c.empresa_id = f.empresa_id
+                WHERE f.id = ? AND f.empresa_id = ?
+                  AND f.situacao = 'Conferida'
+                  AND f.conta_pagar_id IS NULL
+            """, (fechamento_id, empresa_id)).fetchone()
+            if fechamento is None:
+                conexao.rollback()
+                conexao.close()
+                return "Esta comissão não está disponível para lançamento.", 409
+
+            try:
+                conta = conexao.execute("""
+                    INSERT INTO contas_pagar (
+                        empresa_id, descricao, categoria, fornecedor,
+                        valor, data_emissao, data_vencimento,
+                        situacao, observacoes
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'Pendente', ?)
+                """, (
+                    empresa_id,
+                    (
+                        "Comissão de locação" if fechamento["origem_comissao"] == "locacoes_empresa"
+                        else "Comissão de vendas"
+                    ) + f" - {fechamento['colaborador_nome']} - "
+                    f"{fechamento['competencia']}",
+                    (
+                        "Comissões de locação" if fechamento["origem_comissao"] == "locacoes_empresa"
+                        else "Comissões comerciais"
+                    ),
+                    fechamento["colaborador_nome"],
+                    fechamento["valor"],
+                    date.today().isoformat(),
+                    vencimento,
+                    f"Total de {fechamento['quantidade_vendas']} "
+                    f"{'locação(ões)' if fechamento['origem_comissao'] == 'locacoes_empresa' else 'venda(s)'}, "
+                    f"conferido no RH para {fechamento['competencia']}."
+                ))
+
+                conexao.execute("""
+                    UPDATE rh_comissoes_fechamentos
+                    SET situacao = 'Lançada', conta_pagar_id = ?
+                    WHERE id = ? AND empresa_id = ?
+                """, (conta.lastrowid, fechamento_id, empresa_id))
+                if fechamento["origem_comissao"] == "vendas_individual":
+                    conexao.execute("""
+                        UPDATE comissoes
+                        SET situacao = 'Lançada', conta_pagar_id = ?
+                        WHERE fechamento_id = ? AND empresa_id = ?
+                    """, (conta.lastrowid, fechamento_id, empresa_id))
+                else:
+                    conexao.execute("""
+                        UPDATE rh_comissoes_itens
+                        SET situacao = 'Lançada', conta_pagar_id = ?
+                        WHERE fechamento_id = ? AND empresa_id = ?
+                    """, (conta.lastrowid, fechamento_id, empresa_id))
+                conexao.commit()
+            except Exception:
+                conexao.rollback()
+                conexao.close()
+                raise
+
+            conexao.close()
+            return redirect(url_for("recursos_humanos", secao="comissoes"))
+
+        conexao.close()
+        return "Operação de RH inválida.", 400
+
+    colaboradores = conexao.execute("""
+        SELECT id, nome, documento, cargo, data_admissao, telefone,
+               tipo_contratacao, remuneracao_mensal, situacao,
+               comissionado, comissionado_locacao
+        FROM colaboradores
+        WHERE empresa_id = ?
+        ORDER BY CASE WHEN situacao = 'Ativo' THEN 0 ELSE 1 END, nome
+    """, (empresa_id,)).fetchall()
+
+    colaboradores_ativos = conexao.execute("""
+        SELECT id, nome
+        FROM colaboradores
+        WHERE empresa_id = ? AND situacao = 'Ativo'
+        ORDER BY nome
+    """, (empresa_id,)).fetchall()
+
+    configuracao = conexao.execute("""
+        SELECT percentual_comissao, base_comissao,
+               percentual_comissao_locacao
+        FROM rh_configuracoes
+        WHERE empresa_id = ?
+    """, (empresa_id,)).fetchone()
+    percentual_comissao = (
+        configuracao["percentual_comissao"] if configuracao else None
+    )
+    base_comissao = (
+        configuracao["base_comissao"] if configuracao else "empresa"
+    )
+    percentual_comissao_locacao = (
+        configuracao["percentual_comissao_locacao"]
+        if configuracao else None
+    )
+
+    comissoes = conexao.execute("""
+        SELECT cm.competencia, cm.venda_id AS referencia_id,
+               'Vendas individuais' AS origem_label,
+               cm.percentual, cm.valor, cm.situacao,
+               c.nome AS colaborador_nome
+        FROM comissoes AS cm
+        JOIN colaboradores AS c
+          ON c.id = cm.colaborador_id AND c.empresa_id = cm.empresa_id
+        WHERE cm.empresa_id = ?
+        UNION ALL
+        SELECT item.competencia,
+               COALESCE(item.venda_id, item.locacao_id) AS referencia_id,
+               CASE item.origem
+                   WHEN 'vendas_empresa' THEN 'Vendas da empresa'
+                   ELSE 'Locações da empresa'
+               END AS origem_label,
+               item.percentual, item.valor, item.situacao,
+               c.nome AS colaborador_nome
+        FROM rh_comissoes_itens AS item
+        JOIN colaboradores AS c
+          ON c.id = item.colaborador_id AND c.empresa_id = item.empresa_id
+        WHERE item.empresa_id = ?
+        ORDER BY competencia DESC, colaborador_nome, referencia_id DESC
+        LIMIT 100
+    """, (empresa_id, empresa_id)).fetchall()
+
+    comissoes_pendentes = conexao.execute("""
+        SELECT c.id AS colaborador_id, c.nome AS colaborador_nome,
+               cm.competencia, COUNT(*) AS quantidade_operacoes,
+               COALESCE(SUM(cm.valor), 0) AS valor_total,
+               'vendas_individual' AS origem_comissao,
+               'Vendas individuais' AS origem_label
+        FROM comissoes AS cm
+        JOIN colaboradores AS c
+          ON c.id = cm.colaborador_id AND c.empresa_id = cm.empresa_id
+        WHERE cm.empresa_id = ?
+          AND cm.situacao = 'Pendente de conferência'
+          AND cm.fechamento_id IS NULL
+        GROUP BY c.id, c.nome, cm.competencia
+        UNION ALL
+        SELECT c.id AS colaborador_id, c.nome AS colaborador_nome,
+               item.competencia, COUNT(*) AS quantidade_operacoes,
+               COALESCE(SUM(item.valor), 0) AS valor_total,
+               item.origem AS origem_comissao,
+               CASE item.origem
+                   WHEN 'vendas_empresa' THEN 'Vendas da empresa'
+                   ELSE 'Locações da empresa'
+               END AS origem_label
+        FROM rh_comissoes_itens AS item
+        JOIN colaboradores AS c
+          ON c.id = item.colaborador_id AND c.empresa_id = item.empresa_id
+        WHERE item.empresa_id = ?
+          AND item.situacao = 'Pendente de conferência'
+          AND item.fechamento_id IS NULL
+        GROUP BY c.id, c.nome, item.competencia, item.origem
+        ORDER BY competencia DESC, colaborador_nome
+    """, (empresa_id, empresa_id)).fetchall()
+
+    fechamentos_comissoes = conexao.execute("""
+        SELECT f.*, c.nome AS colaborador_nome,
+               cp.situacao AS situacao_conta
+        FROM rh_comissoes_fechamentos AS f
+        JOIN colaboradores AS c
+          ON c.id = f.colaborador_id AND c.empresa_id = f.empresa_id
+        LEFT JOIN contas_pagar AS cp
+          ON cp.id = f.conta_pagar_id AND cp.empresa_id = f.empresa_id
+        WHERE f.empresa_id = ?
+        ORDER BY f.competencia DESC, c.nome, f.id DESC
+        LIMIT 100
+    """, (empresa_id,)).fetchall()
+
+    registros_ponto = conexao.execute("""
+        SELECT p.*, c.nome AS colaborador_nome
+        FROM rh_ponto AS p
+        JOIN colaboradores AS c
+          ON c.id = p.colaborador_id AND c.empresa_id = p.empresa_id
+        WHERE p.empresa_id = ?
+        ORDER BY p.competencia DESC, c.nome
+        LIMIT 100
+    """, (empresa_id,)).fetchall()
+
+    mes_beneficios = request.args.get("mes_beneficios", date.today().strftime("%Y-%m"))
+    try:
+        datetime.strptime(mes_beneficios, "%Y-%m")
+    except ValueError:
+        mes_beneficios = date.today().strftime("%Y-%m")
+
+    beneficios = conexao.execute("""
+        SELECT b.*, c.nome AS colaborador_nome,
+               cp_vt.id AS conta_transporte_id,
+               cp_vt.situacao AS situacao_transporte,
+               cp_va.id AS conta_alimentacao_id,
+               cp_va.situacao AS situacao_alimentacao
+        FROM rh_beneficios AS b
+        JOIN colaboradores AS c
+          ON c.id = b.colaborador_id AND c.empresa_id = b.empresa_id
+        LEFT JOIN rh_beneficios_contas_pagar AS l_vt
+          ON l_vt.empresa_id = b.empresa_id
+          AND l_vt.colaborador_id = b.colaborador_id
+          AND l_vt.competencia = b.competencia
+          AND l_vt.tipo = 'Vale-transporte'
+        LEFT JOIN contas_pagar AS cp_vt
+          ON cp_vt.id = l_vt.conta_pagar_id
+          AND cp_vt.empresa_id = b.empresa_id
+        LEFT JOIN rh_beneficios_contas_pagar AS l_va
+          ON l_va.empresa_id = b.empresa_id
+          AND l_va.colaborador_id = b.colaborador_id
+          AND l_va.competencia = b.competencia
+          AND l_va.tipo = 'Vale-alimentação'
+        LEFT JOIN contas_pagar AS cp_va
+          ON cp_va.id = l_va.conta_pagar_id
+          AND cp_va.empresa_id = b.empresa_id
+        WHERE b.empresa_id = ? AND b.competencia = ?
+        ORDER BY c.nome
+    """, (empresa_id, mes_beneficios)).fetchall()
+
+    totais_beneficios = conexao.execute("""
+        SELECT COALESCE(SUM(vale_transporte), 0) AS vale_transporte,
+               COALESCE(SUM(vale_alimentacao), 0) AS vale_alimentacao
+        FROM rh_beneficios
+        WHERE empresa_id = ? AND competencia = ?
+    """, (empresa_id, mes_beneficios)).fetchone()
+
+    totais_beneficios_pendentes = conexao.execute("""
+        SELECT
+            COALESCE(SUM(CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM rh_beneficios_lancamentos AS antigo
+                    WHERE antigo.empresa_id = b.empresa_id
+                      AND antigo.competencia = b.competencia
+                      AND antigo.tipo = 'Vale-transporte'
+                ) OR EXISTS (
+                    SELECT 1 FROM rh_beneficios_contas_pagar AS l
+                    WHERE l.empresa_id = b.empresa_id
+                      AND l.colaborador_id = b.colaborador_id
+                      AND l.competencia = b.competencia
+                      AND l.tipo = 'Vale-transporte'
+                ) THEN 0 ELSE b.vale_transporte END), 0)
+                AS vale_transporte,
+            COALESCE(SUM(CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM rh_beneficios_lancamentos AS antigo
+                    WHERE antigo.empresa_id = b.empresa_id
+                      AND antigo.competencia = b.competencia
+                      AND antigo.tipo = 'Vale-alimentação'
+                ) OR EXISTS (
+                    SELECT 1 FROM rh_beneficios_contas_pagar AS l
+                    WHERE l.empresa_id = b.empresa_id
+                      AND l.colaborador_id = b.colaborador_id
+                      AND l.competencia = b.competencia
+                      AND l.tipo = 'Vale-alimentação'
+                ) THEN 0 ELSE b.vale_alimentacao END), 0)
+                AS vale_alimentacao
+        FROM rh_beneficios AS b
+        WHERE b.empresa_id = ? AND b.competencia = ?
+    """, (empresa_id, mes_beneficios)).fetchone()
+
+    lancamentos_legados = conexao.execute("""
+        SELECT l.tipo, l.conta_pagar_id, cp.situacao,
+               cp.fornecedor, cp.data_vencimento
+        FROM rh_beneficios_lancamentos AS l
+        JOIN contas_pagar AS cp
+          ON cp.id = l.conta_pagar_id AND cp.empresa_id = l.empresa_id
+        WHERE l.empresa_id = ? AND l.competencia = ?
+        ORDER BY l.tipo
+    """, (empresa_id, mes_beneficios)).fetchall()
+    tipos_lancados_legados = [
+        lancamento["tipo"] for lancamento in lancamentos_legados
+    ]
+
+    conexao.close()
+
+    if not session.get("csrf_rh"):
+        session["csrf_rh"] = token_urlsafe(32)
+
+    return render_template(
+        "rh.html",
+        colaboradores=colaboradores,
+        colaboradores_ativos=colaboradores_ativos,
+        registros_ponto=registros_ponto,
+        beneficios=beneficios,
+        mes_beneficios=mes_beneficios,
+        totais_beneficios=totais_beneficios,
+        totais_beneficios_pendentes=totais_beneficios_pendentes,
+        lancamentos_legados=lancamentos_legados,
+        tipos_lancados_legados=tipos_lancados_legados,
+        comissoes=comissoes,
+        comissoes_pendentes=comissoes_pendentes,
+        fechamentos_comissoes=fechamentos_comissoes,
+        percentual_comissao=percentual_comissao,
+        base_comissao=base_comissao,
+        percentual_comissao_locacao=percentual_comissao_locacao,
+        mes_atual=date.today().strftime("%Y-%m"),
+        csrf_token=session["csrf_rh"],
+        secao=secao
+    )
+
+
+@app.route("/rh/colaboradores/<int:id>/editar", methods=["GET", "POST"])
+def editar_colaborador(id):
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+    from hmac import compare_digest
+
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+    colaborador = conexao.execute("""
+        SELECT * FROM colaboradores
+        WHERE id = ? AND empresa_id = ?
+    """, (id, empresa_id)).fetchone()
+
+    if colaborador is None:
+        conexao.close()
+        return "Colaborador não encontrado.", 404
+
+    if request.method == "POST":
+        token = request.form.get("csrf_token", "")
+        token_esperado = session.get("csrf_rh", "")
+        if not token or not token_esperado or not compare_digest(
+            token, token_esperado
+        ):
+            conexao.close()
+            return "Solicitação não autorizada.", 403
+
+        nome = request.form.get("nome", "").strip()
+        documento = request.form.get("documento", "").strip()
+        cargo = request.form.get("cargo", "").strip()
+        data_admissao = request.form.get("data_admissao", "").strip()
+        telefone = request.form.get("telefone", "").strip()
+        tipo_contratacao = request.form.get("tipo_contratacao", "").strip().upper()
+        situacao = request.form.get("situacao", "").strip()
+        try:
+            remuneracao_mensal = Decimal(
+                request.form.get("remuneracao_mensal", "").strip().replace(",", ".")
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        except (InvalidOperation, TypeError, ValueError):
+            conexao.close()
+            return "Informe uma remuneração mensal válida.", 400
+
+        if not nome or not cargo:
+            conexao.close()
+            return "Informe o nome e o cargo do colaborador.", 400
+        if tipo_contratacao not in ("CLT", "PJ"):
+            conexao.close()
+            return "Selecione se o colaborador é CLT ou PJ.", 400
+        if situacao not in ("Ativo", "Inativo"):
+            conexao.close()
+            return "Selecione uma situação válida para o colaborador.", 400
+        if not remuneracao_mensal.is_finite() or remuneracao_mensal < 0:
+            conexao.close()
+            return "A remuneração mensal deve ser um valor válido e não negativo.", 400
+        if data_admissao:
+            try:
+                date.fromisoformat(data_admissao)
+            except ValueError:
+                conexao.close()
+                return "Informe uma data de admissão válida.", 400
+
+        conexao.execute("""
+            UPDATE colaboradores
+            SET nome = ?, documento = ?, cargo = ?, data_admissao = ?,
+                telefone = ?, tipo_contratacao = ?, remuneracao_mensal = ?,
+                comissionado = ?, comissionado_locacao = ?, situacao = ?
+            WHERE id = ? AND empresa_id = ?
+        """, (
+            nome, documento or None, cargo, data_admissao or None,
+            telefone or None, tipo_contratacao, float(remuneracao_mensal),
+            1 if request.form.get("comissionado") == "1" else 0,
+            1 if request.form.get("comissionado_locacao") == "1" else 0,
+            situacao, id, empresa_id
+        ))
+        conexao.commit()
+        conexao.close()
+        return redirect(url_for("recursos_humanos", secao="colaboradores"))
+
+    conexao.close()
+    return render_template(
+        "editar_colaborador.html",
+        colaborador=colaborador,
+        csrf_token=session.get("csrf_rh", "")
+    )
+
+
 @app.route("/")
 def inicio():
 
+    empresa_id = session.get("empresa_id")
     conexao = conectar()
     produtos_estoque_baixo = conexao.execute("""
         SELECT codigo, nome, quantidade_estoque, estoque_minimo
         FROM produtos
-        WHERE empresa_id = 1
+        WHERE empresa_id = ?
         AND quantidade_estoque <= estoque_minimo
         ORDER BY quantidade_estoque ASC
-    """).fetchall()
+    """, (empresa_id,)).fetchall()
 
     mes_atual = __import__('datetime').date.today().strftime('%Y-%m')
 
     total_recebido = conexao.execute("""
         SELECT COALESCE(SUM(valor), 0)
         FROM contas_receber
-        WHERE empresa_id = 1
+        WHERE empresa_id = ?
         AND situacao = 'Recebida'
         AND data_recebimento LIKE ?
-    """, (mes_atual + '%',)).fetchone()[0]
+    """, (empresa_id, mes_atual + '%')).fetchone()[0]
 
     total_pago = conexao.execute("""
         SELECT COALESCE(SUM(valor), 0)
         FROM contas_pagar
-        WHERE empresa_id = 1
+        WHERE empresa_id = ?
         AND situacao = 'Paga'
         AND data_pagamento LIKE ?
-    """, (mes_atual + '%',)).fetchone()[0]
+    """, (empresa_id, mes_atual + '%')).fetchone()[0]
 
     total_a_receber = conexao.execute("""
         SELECT COALESCE(SUM(valor), 0)
         FROM contas_receber
-        WHERE empresa_id = 1
+        WHERE empresa_id = ?
         AND situacao = 'Pendente'
-    """).fetchone()[0]
+    """, (empresa_id,)).fetchone()[0]
 
     total_a_pagar = conexao.execute("""
         SELECT COALESCE(SUM(valor), 0)
         FROM contas_pagar
-        WHERE empresa_id = 1
+        WHERE empresa_id = ?
         AND situacao = 'Pendente'
-    """).fetchone()[0]
+    """, (empresa_id,)).fetchone()[0]
 
 
     meses_financeiros = []
@@ -1110,18 +1634,18 @@ def inicio():
         entradas = conexao.execute("""
             SELECT COALESCE(SUM(valor), 0)
             FROM contas_receber
-            WHERE empresa_id = 1
+            WHERE empresa_id = ?
             AND situacao = 'Recebida'
             AND data_recebimento LIKE ?
-        """, (mes_referencia + '%',)).fetchone()[0]
+        """, (empresa_id, mes_referencia + '%')).fetchone()[0]
 
         saidas = conexao.execute("""
             SELECT COALESCE(SUM(valor), 0)
             FROM contas_pagar
-            WHERE empresa_id = 1
+            WHERE empresa_id = ?
             AND situacao = 'Paga'
             AND data_pagamento LIKE ?
-        """, (mes_referencia + '%',)).fetchone()[0]
+        """, (empresa_id, mes_referencia + '%')).fetchone()[0]
 
         meses_financeiros.append({
             "mes": f"{mes:02d}/{str(ano)[-2:]}",
@@ -1140,752 +1664,7 @@ def inicio():
     saldo_caixa = total_recebido - total_pago
     conexao.close()
 
-    return render_template_string("""
-        <!DOCTYPE html>
-        <html lang="pt-br">
-
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-            <title>SGF Industrial</title>
-
-            <style>
-                * {
-                    margin: 0;
-                    padding: 0;
-                    box-sizing: border-box;
-                    font-family: Arial, sans-serif;
-                }
-
-                body {
-                    background: #F2F5F9;
-                    color: #26364A;
-                }
-
-          
-.sidebar {
-    width: 250px;
-    height: 100vh;
-    background: linear-gradient(180deg, #303943 0%, #1D2630 100%);
-    color: white;
-    position: fixed;
-    padding: 25px 18px;
-    box-shadow: 3px 0 12px rgba(0, 0, 0, 0.12);
-    overflow-y: auto;
-}
-   
-
-               .logo {
-    font-size: 20px;
-    font-weight: 800;
-    letter-spacing: 0.5px;
-    color: #FFFFFF;
-    white-space: nowrap;
-    margin-bottom: 10px;
-    padding-bottom: 15px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-                .subtitle {
-                    font-size: 11px;
-                    color: #B9C9D9;
-                    margin-bottom: 40px;
-                }
-
-              
-.menu a {
-    display: block;
-    color: #E2E8F0;
-    text-decoration: none;
-    padding: 10px 12px;
-    border-radius: 8px;
-    border-left: 3px solid transparent;
-    margin-bottom: 3px;
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 1.4;
-    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-}
-
-.menu a:hover {
-    background: rgba(255, 255, 255, 0.10);
-    color: #FFFFFF;
-    border-left-color: #63A9E8;
-    text-decoration: none;
-}
-
-               .main {
-    margin-left: 250px;
-    padding: 35px;
-    min-height: 100vh;
-    background: #CDD9E7;
-}
-
-                .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 30px;
-    padding: 20px 25px;
-    background: #FFFFFF;
-    border-radius: 12px;
-    border: 1px solid #E3EAF2;
-    box-shadow: 0 3px 12px rgba(20, 43, 69, 0.05);
-}
-.header h1 {
-    color: #142B45;
-    font-size: 26px;
-    font-weight: 700;
-    margin-bottom: 6px;
-}
-
-.header p {
-    color: #64748B;
-    font-size: 14px;
-    margin: 0;
-}
-
-                .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 22px;
-    margin-bottom: 30px;
-}
-
-.card {
-    background: #FFFFFF;
-    padding: 25px;
-    border-radius: 12px;
-    border: 1px solid #E3EAF2;
-    box-shadow: 0 3px 12px rgba(20, 43, 69, 0.06);
-    transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 7px 18px rgba(20, 43, 69, 0.12);
-}
-
-.card p {
-    color: #64748B;
-    font-size: 14px;
-    margin-bottom: 12px;
-}
-
-.card h2 {
-    color: #142B45;
-    font-size: 26px;
-    font-weight: bold;
-}
-
-                .card {
-                    background: white;
-                    padding: 25px;
-                    border-radius: 12px;
-                    box-shadow: 0 2px 8px #0000000A;
-                }
-
-                .card p {
-                    color: #718096;
-                    margin-bottom: 15px;
-                }
-
-                .card h2 {
-                    font-size: 25px;
-                    color: #142B45;
-                }
-
-                .panel {
-    background: #FFFFFF;
-    padding: 28px;
-    border-radius: 14px;
-    min-height: 180px;
-    border: 1px solid #E3EAF2;
-    box-shadow: 0 3px 12px rgba(20, 43, 69, 0.06);
-    margin-bottom: 25px;
-}
-
-.panel h2 {
-    color: #142B45;
-    font-size: 20px;
-    margin-bottom: 15px;
-}
-
-.panel p {
-    color: #64748B;
-    font-size: 14px;
-    line-height: 1.6;
-}
-
-                .botao {
-    display: inline-block;
-    margin-top: 20px;
-    background: #2474B8;
-    color: #FFFFFF;
-    padding: 13px 22px;
-    border-radius: 8px;
-    text-decoration: none;
-    font-size: 14px;
-    font-weight: bold;
-    border: none;
-    cursor: pointer;
-    transition: background 0.2s, transform 0.2s;
-}
-
-.botao:hover {
-    background: #185A91;
-    transform: translateY(-2px);
-}
-
-                @media (max-width: 800px) {
-                    .sidebar {
-                        width: 100%;
-                        height: auto;
-                        position: relative;
-                    }
-
-                    .main {
-                        margin-left: 0;
-                        padding: 18px;
-                    }
-
-                    .cards {
-                        grid-template-columns: 1fr;
-                    }
-                }
-            </style>
-
-        </head>
-
-        <body>
-
-            <aside class="sidebar">
-
-               
-<!-- Logotipo e nome do SGF -->
-<div style="
-    display:flex;
-    align-items:center;
-    gap:10px;
-    padding-bottom:18px;
-    margin-bottom:20px;
-    border-bottom:1px solid rgba(255,255,255,0.14);
-">
-
-    <img
-        src="/static/sgf_logo_corporativo_transparente.png"
-        alt="Logotipo SGF"
-        style="
-            width:46px;
-            height:46px;
-            object-fit:contain;
-            flex-shrink:0;
-            background:#FFFFFF;
-padding:4px;
-border-radius:8px;
-        "
-    >
-
-    <div style="min-width:0;">
-
-        <div style="
-            color:#FFFFFF;
-            font-size:17px;
-            font-weight:bold;
-            line-height:1.2;
-        ">
-            SGF INDUSTRIAL
-        </div>
-
-        <div style="
-            color:#B9C7D8;
-            font-size:10px;
-            margin-top:6px;
-            line-height:1.4;
-        ">
-            GESTÃO FINANCEIRA EMPRESARIAL
-        </div>
-
-    </div>
-
-</div>
-
-
-                <nav class="menu">
-
-<!-- Categoria Principal -->
-<div style="
-    color:#AFC1D1;
-    font-size:11px;
-    font-weight:bold;
-    letter-spacing:1px;
-    margin:12px 12px 8px;
-">
-    PRINCIPAL
-</div>
-
-    <a href="/">Visão geral</a>
-
-<!-- Categoria Operacional -->
-<div style="
-    color:#AFC1D1;
-    font-size:11px;
-    font-weight:bold;
-    letter-spacing:1px;
-    margin:20px 12px 8px;
-    padding-top:14px;
-    border-top:1px solid rgba(255,255,255,0.12);
-">
-    OPERACIONAL
-</div>
-
-    <a href="/clientes">Clientes</a>
-    <a href="/equipamentos">Equipamentos</a>
-    <a href="/produtos">Produtos</a>
-    <a href="/vendas">Vendas</a>
-    <a href="/movimentacoes-estoque">Movimentações de estoque</a>
-
-<!-- Categoria Financeiro -->
-<div style="
-    color:#AFC1D1;
-    font-size:11px;
-    font-weight:bold;
-    letter-spacing:1px;
-    margin:20px 12px 8px;
-    padding-top:14px;
-    border-top:1px solid rgba(255,255,255,0.12);
-">
-    FINANCEIRO
-</div>
-
-    <a href="/fluxo-caixa">Fluxo de caixa</a>
-    <a href="/contas-pagar">Contas a pagar</a>
-<a href="/contas-receber">Contas a receber</a>
-<a href="/fechamento-mensal">Fechamento mensal</a>
-<a href="/fechamento-anual">Fechamento anual</a>
-
-<!-- Categoria Administração -->
-<div style="
-    color:#AFC1D1;
-    font-size:11px;
-    font-weight:bold;
-    letter-spacing:1px;
-    margin:20px 12px 8px;
-    padding-top:14px;
-    border-top:1px solid rgba(255,255,255,0.12);
-">
-    ADMINISTRAÇÃO
-</div>
-
-
-      <a href="#">Relatórios</a>
-<a href="#">Empresas</a>
-<a href="#">Configurações</a>
-
-<div style="
-    color:#AFC1D1;
-    font-size:11px;
-    font-weight:bold;
-    letter-spacing:1px;
-    margin:20px 12px 8px;
-    padding-top:14px;
-    border-top:1px solid rgba(255,255,255,0.12);
-">
-    SESSÃO
-</div>
-
-<form method="POST"
-      action="{{ url_for('logout') }}"
-      style="display: inline-flex; margin: 0;">           
-
-    <button type="submit" style="
-        background: #17365D;
-        color: white;
-        border: 1px solid #2474B8;
-        border-radius: 7px;
-        padding: 10px 16px;
-        font-size: 13px;
-        font-weight: bold;
-        font-family: inherit;
-        cursor: pointer;
-    ">
-         Sair do sistema
-    </button>
-
-</form>
-     
-                </nav>
-
-            </aside>
-
-            <main class="main">
-
-                <header class="header">
-                    <div>
-                        <h1>Visão geral</h1>
-                        <p>Bem-vindo ao SGF Industrial</p>
-                    </div>
-
-                    <strong>Administrador</strong>
-                </header>
-<section class="cards">
-
-    <div class="card">
-        <p>Resultado do mês</p>
-        <h2>R$ {{ "%.2f"|format(saldo_caixa) }}</h2>
-    </div>
-
-    <div class="card">
-        <p>Total recebido no mês</p>
-        <h2>R$ {{ "%.2f"|format(total_recebido) }}</h2>
-    </div>
-
-    <div class="card">
-        <p>Total pago no mês</p>
-        <h2>R$ {{ "%.2f"|format(total_pago) }}</h2>
-    </div>
-
-    <div class="card">
-        <p>Total a receber</p>
-        <h2>R$ {{ "%.2f"|format(total_a_receber) }}</h2>
-    </div>
-
-    <div class="card">
-        <p>Total a pagar</p>
-        <h2>R$ {{ "%.2f"|format(total_a_pagar) }}</h2>
-    </div>
-
-</section>
-
-<!-- Área dos gráficos financeiros -->
-<div style="
-    display:grid;
-    grid-template-columns:repeat(auto-fit, minmax(min(100%, 440px), 1fr));
-    gap:20px;
-    align-items:start;
-">
-
-<section class="panel">
-
-    <h2>Entradas x Saídas — Últimos 6 meses</h2>
-    {% if maior_movimento == 0 %}
-    <p style="background: #F1F5F9; padding: 18px; border-radius: 8px; color: #64748B; text-align: center;">
-        Sem movimentações financeiras neste período.
-    </p>
-{% endif %}
-
-   
-{% for item in meses_financeiros %}
-
-<div style="
-    display:grid;
-    grid-template-columns:55px minmax(0,1fr) minmax(0,1fr);
-    gap:12px;
-    align-items:center;
-    padding:12px 0;
-    border-bottom:1px solid #EDF0F4;
-">
-
-    <strong style="color:#17365D; font-size:13px;">
-        {{ item.mes }}
-    </strong>
-
-    <!-- Entradas -->
-    <div style="min-width:0;">
-
-        <div style="
-            color:#64748B;
-            font-size:12px;
-            margin-bottom:7px;
-        ">
-            Entradas: R$ {{ "%.2f"|format(item.entradas) }}
-        </div>
-
-        <div style="
-            background:#E5EAF0;
-            height:9px;
-            border-radius:10px;
-            overflow:hidden;
-        ">
-            <div style="
-                background:#16A36A;
-                height:100%;
-                width:{{ (item.entradas / maior_movimento * 100) if maior_movimento > 0 else 0 }}%;
-                border-radius:10px;
-            "></div>
-        </div>
-
-    </div>
-
-    <!-- Saídas -->
-    <div style="min-width:0;">
-
-        <div style="
-            color:#64748B;
-            font-size:12px;
-            margin-bottom:7px;
-        ">
-            Saídas: R$ {{ "%.2f"|format(item.saidas) }}
-        </div>
-
-        <div style="
-            background:#E5EAF0;
-            height:9px;
-            border-radius:10px;
-            overflow:hidden;
-        ">
-            <div style="
-                background:#D9534F;
-                height:100%;
-                width:{{ (item.saidas / maior_movimento * 100) if maior_movimento > 0 else 0 }}%;
-                border-radius:10px;
-            "></div>
-        </div>
-
-    </div>
-
-</div>
-
-{% endfor %}
-
-
-</section>
-<section class="panel">
-
-    <h2>Evolução do Resultado Financeiro</h2>
-
-    {% if maior_resultado == 0 %}
-
-        <p style="background: #F1F5F9; padding: 18px; border-radius: 8px; color: #64748B; text-align: center;">
-            Ainda não existem resultados financeiros neste período.
-        </p>
-
-    {% else %}
-
-     
-
-{% for item in meses_financeiros %}
-
-<div style="
-    display:grid;
-    grid-template-columns:55px minmax(0,1fr);
-    gap:12px;
-    align-items:center;
-    padding:12px 0;
-    border-bottom:1px solid #EDF0F4;
-">
-
-    <strong style="color:#17365D; font-size:13px;">
-        {{ item.mes }}
-    </strong>
-
-    <div style="min-width:0;">
-
-        <div style="
-            font-size:12px;
-            font-weight:bold;
-            margin-bottom:7px;
-            color:{% if item.resultado >= 0 %}#16A36A{% else %}#D9534F{% endif %};
-        ">
-            Resultado: R$ {{ "%.2f"|format(item.resultado) }}
-        </div>
-
-        <div style="
-            background:#E5EAF0;
-            height:9px;
-            border-radius:10px;
-            overflow:hidden;
-        ">
-            <div style="
-                background:{% if item.resultado >= 0 %}#16A36A{% else %}#D9534F{% endif %};
-                height:100%;
-                width:{{ (item.resultado|abs / maior_resultado * 100) if maior_resultado > 0 else 0 }}%;
-                border-radius:10px;
-            "></div>
-        </div>
-
-    </div>
-
-</div>
-
-{% endfor %}
-
-  
-    {% endif %}
-
-</section>
-</div> <!-- Fecha a área dos gráficos financeiros -->
-<section class="panel">
-
-    <h2>Resumo financeiro do mês</h2>
-
-    <p>
-        Neste mês, sua empresa recebeu
-        <strong>R$ {{ "%.2f"|format(total_recebido) }}</strong>
-        e realizou pagamentos de
-        <strong>R$ {{ "%.2f"|format(total_pago) }}</strong>.
-    </p>
-
-    <p>
-        O resultado financeiro do mês foi de
-        <strong>R$ {{ "%.2f"|format(saldo_caixa) }}</strong>.
-    </p>
-
-    <a class="botao" href="/contas-receber">
-        Consultar contas a receber
-    </a>
-
-</section>
-
-<section class="card">
-
-    <div style="display:flex; justify-content:space-between;
-                align-items:center; gap:15px; flex-wrap:wrap;">
-
-        <div>
-            <h2 style="margin:0; color:#17365D; font-size:23px;">
-                Controle de Estoque
-            </h2>
-
-            <p style="color:#718096; font-size:14px;
-                      margin:7px 0 0;">
-                Acompanhe os produtos que precisam de reposição.
-            </p>
-        </div>
-
-        {% if produtos_estoque_baixo %}
-            <span style="background:#FFF3D6; color:#946200;
-                         padding:8px 14px; border-radius:20px;
-                         font-size:13px; font-weight:bold;">
-                {{ produtos_estoque_baixo|length }} alerta(s)
-            </span>
-        {% else %}
-            <span style="background:#E6F4EA; color:#237A45;
-                         padding:8px 14px; border-radius:20px;
-                         font-size:13px; font-weight:bold;">
-                0 alertas
-            </span>
-        {% endif %}
-
-    </div>
-
-    {% if produtos_estoque_baixo %}
-
-        <div style="background:#FFF8E8;
-                    border:1px solid #F0D9A0;
-                    border-left:4px solid #E2A529;
-                    padding:18px;
-                    border-radius:8px;
-                    margin-top:20px;">
-
-            <strong style="color:#865B13; font-size:16px;">
-                ⚠ Reposição necessária
-            </strong>
-
-            <p style="color:#795F33; margin:7px 0 0;">
-                Existem produtos com estoque baixo.
-                Verifique os itens abaixo.
-            </p>
-
-        </div>
-
-        <div style="overflow-x:auto; margin-top:18px;
-                    border:1px solid #D5DFEA; border-radius:8px;">
-
-            <table style="width:100%; border-collapse:collapse;">
-
-                <thead style="background:#DCE7F3; color:#17365D;">
-                    <tr>
-                        <th style="padding:14px; text-align:left;
-                                   border-bottom:1px solid #C5D3E2;">
-                            Produto
-                        </th>
-                        <th style="padding:14px; text-align:left;
-                                   border-bottom:1px solid #C5D3E2;">
-                            Código
-                        </th>
-                        <th style="padding:14px; text-align:center;
-                                   border-bottom:1px solid #C5D3E2;">
-                            Estoque atual
-                        </th>
-                        <th style="padding:14px; text-align:center;
-                                   border-bottom:1px solid #C5D3E2;">
-                            Estoque mínimo
-                        </th>
-                    </tr>
-                </thead>
-
-                <tbody>
-                    {% for produto in produtos_estoque_baixo %}
-                    <tr style="background:#FFFFFF;">
-                        <td style="padding:14px; border-bottom:1px solid #E2E8F0;">
-                            {{ produto['nome'] }}
-                        </td>
-                        <td style="padding:14px; border-bottom:1px solid #E2E8F0;">
-                            {{ produto['codigo'] }}
-                        </td>
-                        <td style="padding:14px; text-align:center;
-                                   color:#B45309; font-weight:bold;
-                                   border-bottom:1px solid #E2E8F0;">
-                            {{ produto['quantidade_estoque'] }}
-                        </td>
-                        <td style="padding:14px; text-align:center;
-                                   border-bottom:1px solid #E2E8F0;">
-                            {{ produto['estoque_minimo'] }}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-
-            </table>
-        </div>
-
-    {% else %}
-
-        <div style="display:flex; align-items:center; gap:15px;
-                    background:#F0F8F2;
-                    border:1px solid #D0E8D7;
-                    border-left:4px solid #2E8B57;
-                    border-radius:8px;
-                    padding:20px;
-                    margin-top:20px;">
-
-            <div style="background:#D8F0DF;
-                        color:#237A45;
-                        width:40px; height:40px;
-                        border-radius:50%;
-                        display:flex; align-items:center;
-                        justify-content:center;
-                        font-size:23px; font-weight:bold;
-                        flex-shrink:0;">
-                ✓
-            </div>
-
-            <div>
-                <strong style="color:#237A45; font-size:16px;">
-                    Estoque em dia
-                </strong>
-
-                <p style="margin:5px 0 0;
-                          color:#52725B; font-size:14px;">
-                    Nenhum produto precisa de reposição no momento.
-                </p>
-            </div>
-
-        </div>
-
-    {% endif %}
-
-    <a class="botao" href="/produtos"
-       style="display:inline-block; margin-top:20px;">
-        Consultar produtos
-    </a>
-
-</section>
-
-            </main>
-        """,
+    return render_template("inicio.html",
         saldo_caixa=saldo_caixa,
         total_recebido=total_recebido,
         total_pago=total_pago,
@@ -1898,18 +1677,353 @@ border-radius:8px;
     )
 
 
+@app.route("/api/dashboard-vendas")
+def api_dashboard_vendas():
+    if session.get("perfil") not in ("Proprietario", "Financeiro", "Comercial"):
+        return jsonify(erro="Acesso não permitido."), 403
+
+    mes_selecionado = request.args.get("mes", date.today().strftime("%Y-%m"))
+    try:
+        referencia = datetime.strptime(mes_selecionado, "%Y-%m").date()
+    except ValueError:
+        return jsonify(erro="Mês inválido."), 400
+
+    empresa_id = session.get("empresa_id")
+    if not empresa_id:
+        return jsonify(erro="Sessão inválida."), 401
+
+    conexao = conectar()
+    try:
+        vendas_diarias = conexao.execute("""
+            SELECT CAST(substr(data_venda, 9, 2) AS INTEGER) AS dia,
+                   COUNT(*) AS quantidade,
+                   COALESCE(SUM(valor_total), 0) AS valor
+            FROM vendas
+            WHERE empresa_id = ?
+              AND substr(data_venda, 1, 7) = ?
+            GROUP BY substr(data_venda, 9, 2)
+            ORDER BY dia
+        """, (empresa_id, mes_selecionado)).fetchall()
+
+        locacoes_diarias = conexao.execute("""
+            SELECT CAST(substr(data_retirada, 9, 2) AS INTEGER) AS dia,
+                   COUNT(*) AS quantidade,
+                   COALESCE(SUM(valor), 0) AS valor
+            FROM locacoes
+            WHERE empresa_id = ?
+              AND substr(data_retirada, 1, 7) = ?
+            GROUP BY substr(data_retirada, 9, 2)
+            ORDER BY dia
+        """, (empresa_id, mes_selecionado)).fetchall()
+
+        recebido_locacoes = conexao.execute("""
+            SELECT COALESCE(SUM(valor), 0)
+            FROM contas_receber
+            WHERE empresa_id = ?
+              AND locacao_id IS NOT NULL
+              AND situacao = 'Recebida'
+              AND substr(data_recebimento, 1, 7) = ?
+        """, (empresa_id, mes_selecionado)).fetchone()[0]
+    finally:
+        conexao.close()
+
+    vendas_por_dia = {
+        int(linha["dia"]): {
+            "quantidade": int(linha["quantidade"]),
+            "valor": float(linha["valor"] or 0)
+        }
+        for linha in vendas_diarias
+    }
+    locacoes_por_dia = {
+        int(linha["dia"]): {
+            "quantidade": int(linha["quantidade"]),
+            "valor": float(linha["valor"] or 0)
+        }
+        for linha in locacoes_diarias
+    }
+    quantidade_dias = __import__("calendar").monthrange(referencia.year, referencia.month)[1]
+    dias = [
+        {
+            "dia": dia,
+            "quantidade_vendas": vendas_por_dia.get(dia, {}).get("quantidade", 0),
+            "vendas": vendas_por_dia.get(dia, {}).get("valor", 0),
+            "quantidade_locacoes": locacoes_por_dia.get(dia, {}).get("quantidade", 0),
+            "locacoes": locacoes_por_dia.get(dia, {}).get("valor", 0)
+        }
+        for dia in range(1, quantidade_dias + 1)
+    ]
+    total_vendas = sum(item["vendas"] for item in dias)
+    quantidade_vendas = sum(item["quantidade_vendas"] for item in dias)
+    total_locacoes = sum(item["locacoes"] for item in dias)
+    quantidade_locacoes = sum(item["quantidade_locacoes"] for item in dias)
+
+    return jsonify(
+        mes=mes_selecionado,
+        total_vendas=float(total_vendas),
+        quantidade_vendas=quantidade_vendas,
+        ticket_medio=(float(total_vendas / quantidade_vendas) if quantidade_vendas else 0),
+        total_locacoes=float(total_locacoes),
+        quantidade_locacoes=quantidade_locacoes,
+        total_comercializado=float(total_vendas + total_locacoes),
+        recebido_locacoes=float(recebido_locacoes or 0),
+        dias=dias
+    )
+
+
+SITUACOES_CALIBRACAO = (
+    "Recebido",
+    "Em calibração",
+    "Aguardando aprovação",
+    "Concluída",
+    "Entregue",
+    "Cancelada"
+)
+RESULTADOS_CALIBRACAO = (
+    "Pendente",
+    "Aprovado",
+    "Reprovado",
+    "Ajuste necessário"
+)
+
+
+def _dados_formulario_calibracao(form):
+    dados = {
+        "cliente_id": form.get("cliente_id", "").strip(),
+        "nome_equipamento": form.get("nome_equipamento", "").strip(),
+        "marca": form.get("marca", "").strip(),
+        "modelo": form.get("modelo", "").strip(),
+        "numero_serie": form.get("numero_serie", "").strip(),
+        "tipo_gas": form.get("tipo_gas", "").strip(),
+        "data_entrada": form.get("data_entrada", "").strip(),
+        "tecnico_responsavel": form.get("tecnico_responsavel", "").strip(),
+        "situacao": form.get("situacao", "Recebido").strip(),
+        "resultado": form.get("resultado", "Pendente").strip(),
+        "data_conclusao": form.get("data_conclusao", "").strip(),
+        "proxima_calibracao": form.get("proxima_calibracao", "").strip(),
+        "numero_certificado": form.get("numero_certificado", "").strip(),
+        "observacoes": form.get("observacoes", "").strip()
+    }
+
+    try:
+        dados["cliente_id"] = int(dados["cliente_id"])
+    except (TypeError, ValueError):
+        return None, "Selecione um cliente válido."
+
+    if not dados["nome_equipamento"] or not dados["numero_serie"]:
+        return None, "Informe o equipamento e o número de série."
+    if dados["situacao"] not in SITUACOES_CALIBRACAO:
+        return None, "Selecione uma situação válida para a calibração."
+    if dados["resultado"] not in RESULTADOS_CALIBRACAO:
+        return None, "Selecione um resultado válido para a calibração."
+
+    datas = {}
+    for campo in ("data_entrada", "data_conclusao", "proxima_calibracao"):
+        valor = dados[campo]
+        if campo == "data_entrada" and not valor:
+            return None, "Informe a data de entrada do equipamento."
+        if valor:
+            try:
+                datas[campo] = date.fromisoformat(valor)
+            except ValueError:
+                return None, "Verifique as datas informadas."
+
+    if "data_conclusao" in datas and datas["data_conclusao"] < datas["data_entrada"]:
+        return None, "A conclusão não pode ser anterior à entrada."
+    data_referencia = datas.get("data_conclusao", datas["data_entrada"])
+    if "proxima_calibracao" in datas and datas["proxima_calibracao"] < data_referencia:
+        return None, "A próxima calibração deve ser posterior à conclusão."
+    if dados["situacao"] in ("Concluída", "Entregue"):
+        if not dados["data_conclusao"] or dados["resultado"] == "Pendente":
+            return None, "Informe a data de conclusão e o resultado antes de concluir o serviço."
+
+    return dados, None
+
+
+def _renderizar_calibracoes(erro=None, editar=None):
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+    try:
+        clientes = conexao.execute("""
+            SELECT id, nome
+            FROM clientes
+            WHERE empresa_id = ?
+            ORDER BY nome
+        """, (empresa_id,)).fetchall()
+
+        registros = conexao.execute("""
+            SELECT ca.*, cl.nome AS cliente_nome
+            FROM calibracoes ca
+            JOIN clientes cl
+              ON cl.id = ca.cliente_id
+             AND cl.empresa_id = ca.empresa_id
+            WHERE ca.empresa_id = ?
+            ORDER BY ca.data_entrada DESC, ca.id DESC
+        """, (empresa_id,)).fetchall()
+    finally:
+        conexao.close()
+
+    return render_template(
+        "calibracoes.html",
+        clientes=clientes,
+        registros=registros,
+        erro=erro,
+        editar=editar,
+        hoje=date.today().isoformat(),
+        situacoes_calibracao=SITUACOES_CALIBRACAO,
+        resultados_calibracao=RESULTADOS_CALIBRACAO
+    )
+
+
+@app.route("/calibracoes", methods=["GET", "POST"])
+def calibracoes():
+    empresa_id = session["empresa_id"]
+    if request.method == "POST":
+        dados, erro = _dados_formulario_calibracao(request.form)
+        if erro:
+            return _renderizar_calibracoes(erro=erro), 400
+
+        conexao = conectar()
+        try:
+            cliente = conexao.execute(
+                "SELECT id FROM clientes WHERE id = ? AND empresa_id = ?",
+                (dados["cliente_id"], empresa_id)
+            ).fetchone()
+            if cliente is None:
+                return _renderizar_calibracoes(erro="O cliente selecionado não foi encontrado."), 400
+
+            conexao.execute("""
+                INSERT INTO calibracoes (
+                    empresa_id, cliente_id, nome_equipamento, marca, modelo,
+                    numero_serie, tipo_gas, data_entrada, tecnico_responsavel,
+                    situacao, resultado, data_conclusao, proxima_calibracao,
+                    numero_certificado, observacoes
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
+            """, (
+                empresa_id, dados["cliente_id"], dados["nome_equipamento"],
+                dados["marca"], dados["modelo"], dados["numero_serie"],
+                dados["tipo_gas"], dados["data_entrada"],
+                dados["tecnico_responsavel"], dados["situacao"],
+                dados["resultado"], dados["data_conclusao"] or None,
+                dados["proxima_calibracao"] or None,
+                dados["numero_certificado"], dados["observacoes"]
+            ))
+            conexao.commit()
+        finally:
+            conexao.close()
+        return redirect(url_for("calibracoes"))
+
+    return _renderizar_calibracoes()
+
+
+@app.route("/calibracoes/editar/<int:calibracao_id>", methods=["GET", "POST"])
+def editar_calibracao(calibracao_id):
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+    calibracao = conexao.execute("""
+        SELECT * FROM calibracoes
+        WHERE id = ? AND empresa_id = ?
+    """, (calibracao_id, empresa_id)).fetchone()
+    conexao.close()
+    if calibracao is None:
+        return "Registro de calibração não encontrado.", 404
+
+    if request.method == "POST":
+        dados, erro = _dados_formulario_calibracao(request.form)
+        if erro:
+            return _renderizar_calibracoes(erro=erro, editar=calibracao), 400
+
+        conexao = conectar()
+        try:
+            cliente = conexao.execute(
+                "SELECT id FROM clientes WHERE id = ? AND empresa_id = ?",
+                (dados["cliente_id"], empresa_id)
+            ).fetchone()
+            if cliente is None:
+                return _renderizar_calibracoes(
+                    erro="O cliente selecionado não foi encontrado.", editar=calibracao
+                ), 400
+
+            conexao.execute("""
+                UPDATE calibracoes
+                SET cliente_id = ?, nome_equipamento = ?, marca = ?, modelo = ?,
+                    numero_serie = ?, tipo_gas = ?, data_entrada = ?,
+                    tecnico_responsavel = ?, situacao = ?, resultado = ?,
+                    data_conclusao = ?, proxima_calibracao = ?,
+                    numero_certificado = ?, observacoes = ?
+                WHERE id = ? AND empresa_id = ?
+            """, (
+                dados["cliente_id"], dados["nome_equipamento"], dados["marca"],
+                dados["modelo"], dados["numero_serie"], dados["tipo_gas"],
+                dados["data_entrada"], dados["tecnico_responsavel"],
+                dados["situacao"], dados["resultado"],
+                dados["data_conclusao"] or None,
+                dados["proxima_calibracao"] or None,
+                dados["numero_certificado"], dados["observacoes"],
+                calibracao_id, empresa_id
+            ))
+            conexao.commit()
+        finally:
+            conexao.close()
+        return redirect(url_for("calibracoes"))
+
+    return _renderizar_calibracoes(editar=calibracao)
+
+
+@app.route("/calibracoes/imprimir/<int:calibracao_id>")
+def imprimir_calibracao(calibracao_id):
+    conexao = conectar()
+    try:
+        calibracao = conexao.execute("""
+            SELECT ca.*, cl.nome AS cliente_nome,
+                   cl.documento AS cliente_documento,
+                   cl.telefone AS cliente_telefone
+            FROM calibracoes ca
+            JOIN clientes cl
+              ON cl.id = ca.cliente_id
+             AND cl.empresa_id = ca.empresa_id
+            WHERE ca.id = ? AND ca.empresa_id = ?
+        """, (calibracao_id, session["empresa_id"])).fetchone()
+    finally:
+        conexao.close()
+
+    if calibracao is None:
+        return "Registro de calibração não encontrado.", 404
+    return render_template("imprimir_calibracao.html", calibracao=calibracao)
+
+
 @app.route("/locacoes", methods=["GET", "POST"])
 def locacoes():
+    empresa_id = session["empresa_id"]
     conexao = conectar()
     cursor = conexao.cursor()
 
     if request.method == "POST":
-        cliente_id = request.form["cliente_id"]
-        equipamento_id = request.form["equipamento_id"]
+        from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+        try:
+            cliente_id = int(request.form.get("cliente_id", ""))
+            equipamento_id = int(request.form.get("equipamento_id", ""))
+            valor_decimal = Decimal(request.form.get("valor", "").replace(",", "."))
+            data_retirada = date.fromisoformat(request.form.get("data_retirada", ""))
+            data_prevista = date.fromisoformat(request.form.get("data_prevista", ""))
+        except (TypeError, ValueError, InvalidOperation):
+            conexao.close()
+            return "Confira cliente, equipamento, datas e valor da locação.", 400
+
+        if (
+            cliente_id <= 0 or equipamento_id <= 0
+            or not valor_decimal.is_finite() or valor_decimal < 0
+            or data_prevista < data_retirada
+        ):
+            conexao.close()
+            return "Informe dados válidos para a locação.", 400
+
         modalidade = request.form["modalidade"]
-        data_retirada = request.form["data_retirada"]
-        data_prevista = request.form["data_prevista"]
-        valor = request.form["valor"]
+        data_retirada_texto = data_retirada.isoformat()
+        data_prevista_texto = data_prevista.isoformat()
+        valor = valor_decimal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         observacoes = request.form["observacoes"]
                         # Inicia uma transação protegida no SQLite
         import sqlite3
@@ -1924,30 +2038,74 @@ def locacoes():
 
             raise
 
+        colaboradores_locacao = cursor.execute("""
+            SELECT id
+            FROM colaboradores
+            WHERE empresa_id = ? AND situacao = 'Ativo'
+              AND comissionado_locacao = 1
+            ORDER BY id
+        """, (empresa_id,)).fetchall()
+
+        percentual_locacao = None
+        if colaboradores_locacao:
+            configuracao_locacao = cursor.execute("""
+                SELECT percentual_comissao_locacao
+                FROM rh_configuracoes
+                WHERE empresa_id = ?
+            """, (empresa_id,)).fetchone()
+            if (
+                configuracao_locacao is None
+                or configuracao_locacao["percentual_comissao_locacao"] is None
+            ):
+                conexao.rollback()
+                conexao.close()
+                return "Configure o percentual de comissão de locação no RH.", 400
+            percentual_locacao = Decimal(
+                str(configuracao_locacao["percentual_comissao_locacao"])
+            )
+            if (
+                not percentual_locacao.is_finite()
+                or percentual_locacao < 0
+                or percentual_locacao > 100
+            ):
+                conexao.rollback()
+                conexao.close()
+                return "O percentual de comissão de locação está inválido.", 400
+
         # Verifica se o equipamento está disponível
         equipamento = cursor.execute("""
             SELECT id, situacao
             FROM equipamentos
-            WHERE id = ? AND empresa_id = 1
-        """, (equipamento_id,)).fetchone()
+            WHERE id = ? AND empresa_id = ?
+        """, (equipamento_id, empresa_id)).fetchone()
 
         # Verifica se já existe uma locação ativa
         locacao_ativa = cursor.execute("""
             SELECT id
             FROM locacoes
-            WHERE empresa_id = 1
+            WHERE empresa_id = ?
               AND equipamento_id = ?
               AND situacao = 'Ativa'
             LIMIT 1
-        """, (equipamento_id,)).fetchone()
+        """, (empresa_id, equipamento_id)).fetchone()
 
         if (
             equipamento is None
             or equipamento["situacao"] != "Disponível"
             or locacao_ativa is not None
         ):
+            conexao.rollback()
             conexao.close()
             return "Este equipamento não está disponível para locação.", 409
+
+        cliente = cursor.execute("""
+            SELECT id FROM clientes
+            WHERE id = ? AND empresa_id = ?
+        """, (cliente_id, empresa_id)).fetchone()
+        if cliente is None:
+            conexao.rollback()
+            conexao.close()
+            return "Cliente não encontrado.", 404
 
         cursor.execute("""
             INSERT INTO locacoes (
@@ -1958,9 +2116,9 @@ def locacoes():
             )
                  VALUES (?, ?, ?, ?, ?, ?, ?, 'Ativa', ?)
         """, (
-            1, cliente_id, equipamento_id,
-            modalidade, data_retirada,
-            data_prevista, valor, observacoes
+            empresa_id, cliente_id, equipamento_id,
+            modalidade, data_retirada_texto,
+            data_prevista_texto, float(valor), observacoes
         ))
         # Identifica a locação que acabou de ser cadastrada
         locacao_id = cursor.lastrowid
@@ -1969,18 +2127,33 @@ def locacoes():
             UPDATE equipamentos
             SET situacao = 'Alugado'
             WHERE id = ?
-              AND empresa_id = 1
+              AND empresa_id = ?
               AND situacao = 'Disponível'
-        """, (equipamento_id,))
+        """, (equipamento_id, empresa_id))
 
         # Confirma que o equipamento foi reservado
         if cursor.rowcount != 1:
             conexao.rollback()
             conexao.close()
             return "Este equipamento não está disponível para locação.", 409
-        # Cria a cobrança vinculada à locação
-        from datetime import date
 
+        if percentual_locacao is not None:
+            valor_comissao_locacao = (
+                valor * percentual_locacao / Decimal("100")
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            for colaborador in colaboradores_locacao:
+                cursor.execute("""
+                    INSERT INTO rh_comissoes_itens (
+                        empresa_id, colaborador_id, origem, locacao_id,
+                        competencia, percentual, valor
+                    )
+                    VALUES (?, ?, 'locacoes_empresa', ?, ?, ?, ?)
+                """, (
+                    empresa_id, colaborador["id"], locacao_id,
+                    data_retirada_texto[:7], float(percentual_locacao),
+                    float(valor_comissao_locacao)
+                ))
+        # Cria a cobrança vinculada à locação
         cursor.execute("""
             INSERT INTO contas_receber (
                 empresa_id,
@@ -2001,15 +2174,15 @@ def locacoes():
                   AND locacao_id = ?
             )
         """, (
-            1,
+            empresa_id,
             cliente_id,
             locacao_id,
             f"Locação de equipamento - {modalidade}",
             valor,
             date.today().isoformat(),
-            data_prevista,
+            data_prevista_texto,
             observacoes,
-            1,
+            empresa_id,
             locacao_id
         ))
 
@@ -2019,14 +2192,15 @@ def locacoes():
         return redirect(url_for("locacoes"))
 
     clientes = cursor.execute(
-        "SELECT * FROM clientes WHERE empresa_id = 1 ORDER BY nome"
+        "SELECT * FROM clientes WHERE empresa_id = ? ORDER BY nome",
+        (empresa_id,)
     ).fetchall()
 
     equipamentos = cursor.execute("""
         SELECT * FROM equipamentos
-        WHERE empresa_id = 1 AND situacao = 'Disponível'
+        WHERE empresa_id = ? AND situacao = 'Disponível'
         ORDER BY nome
-    """).fetchall()
+    """, (empresa_id,)).fetchall()
 
     registros = cursor.execute("""
         SELECT locacoes.*, clientes.nome AS cliente_nome,
@@ -2034,9 +2208,9 @@ def locacoes():
         FROM locacoes
         JOIN clientes ON clientes.id = locacoes.cliente_id
         JOIN equipamentos ON equipamentos.id = locacoes.equipamento_id
-        WHERE locacoes.empresa_id = 1
+        WHERE locacoes.empresa_id = ?
         ORDER BY locacoes.id DESC
-    """).fetchall()
+    """, (empresa_id,)).fetchall()
 
 
     conexao.close()
@@ -2045,441 +2219,8 @@ def locacoes():
     from datetime import date
     hoje = date.today().isoformat()
 
-    return render_template_string("""
-
-    <!DOCTYPE html>
-    <html lang="pt-br">
-    <head>
-        <meta charset="UTF-8">
-        <title>Locações - SGF Industrial</title>
-
-        <style>
-            * {
-                box-sizing: border-box;
-            }
-
-            body {
-                font-family: Arial, sans-serif;
-                background: #F4F5F7;
-                margin: 0;
-                padding: 30px;
-                color: #263445;
-            }
-
-            .container {
-                max-width: 1200px;
-                margin: auto;
-            }
-
-            .topo {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                flex-wrap: wrap;
-                gap: 15px;
-                margin-bottom: 25px;
-                background: #DCE7F3;
-                border-left: 5px solid #17365D;
-                border-radius: 10px;
-                padding: 22px;
-            }
-
-            .topo h1 {
-                color: #17365D;
-                margin: 0 0 6px;
-                font-size: 28px;
-            }
-
-            .subtitulo {
-                color: #718096;
-                margin: 0;
-                font-size: 14px;
-            }
-
-            .voltar {
-                display: inline-block;
-                background: #FFFFFF;
-                color: #17365D;
-                padding: 11px 17px;
-                border: 1px solid #DCE3EC;
-                border-radius: 7px;
-                font-weight: bold;
-                text-decoration: none;
-            }
-
-            .voltar:hover {
-                background: #EAF0F7;
-            }
-
-            .card {
-                background: #FFFFFF;
-                border: 1px solid #DCE3EC;
-                border-radius: 12px;
-                padding: 25px;
-                box-shadow: 0 4px 16px rgba(23, 54, 93, 0.06);
-                margin-bottom: 24px;
-            }
-
-            .card h2 {
-                margin: 0 0 18px;
-                color: #17365D;
-                font-size: 22px;
-            }
-
-            .card-header {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                gap: 10px;
-                flex-wrap: wrap;
-                margin-bottom: 18px;
-            }
-
-            .badge {
-                background: #EAF0F7;
-                color: #17365D;
-                padding: 8px 12px;
-                border-radius: 999px;
-                font-size: 12px;
-                font-weight: bold;
-            }
-
-            .form-grid {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 18px 24px;
-            }
-
-            .campo label {
-                display: block;
-                color: #34465B;
-                font-size: 13px;
-                font-weight: bold;
-                margin-bottom: 8px;
-            }
-
-            .campo input,
-            .campo select,
-            .campo textarea {
-                width: 100%;
-                padding: 12px;
-                border: 1px solid #CBD5E0;
-                border-radius: 7px;
-                background: #FFFFFF;
-                font-size: 14px;
-                color: #263445;
-            }
-
-            .campo textarea {
-                min-height: 110px;
-                resize: vertical;
-            }
-
-            .campo-completo {
-                grid-column: 1 / -1;
-            }
-
-            .acoes {
-                grid-column: 1 / -1;
-                display: flex;
-                justify-content: flex-start;
-            }
-
-            .botao-primario {
-                background: #2474B8;
-                color: #FFFFFF;
-                border: none;
-                padding: 12px 20px;
-                border-radius: 7px;
-                font-weight: bold;
-                cursor: pointer;
-            }
-
-            .botao-primario:hover {
-                background: #175A94;
-            }
-
-            .tabela-container {
-                overflow-x: auto;
-                border: 1px solid #D5DFEA;
-                border-radius: 8px;
-            }
-
-            .tabela-locacoes {
-                width: 100%;
-                border-collapse: collapse;
-                background: #FFFFFF;
-                min-width: 950px;
-            }
-
-            .tabela-locacoes th {
-                background: #DCE7F3;
-                color: #17365D;
-                padding: 15px 12px;
-                text-align: left;
-                border-bottom: 1px solid #C5D3E2;
-                font-size: 13px;
-            }
-
-            .tabela-locacoes td {
-                padding: 15px 12px;
-                border-bottom: 1px solid #E2E8F0;
-                color: #263445;
-                font-size: 14px;
-                vertical-align: middle;
-            }
-
-            .tabela-locacoes tbody tr:nth-child(even) {
-                background: #F8FAFC;
-            }
-
-            .tabela-locacoes tbody tr:hover {
-                background: #EEF4FA;
-            }
-
-            .status-ativa {
-                display: inline-block;
-                background: #FFF3D6;
-                color: #946200;
-                padding: 6px 10px;
-                border-radius: 999px;
-                font-size: 12px;
-                font-weight: bold;
-            }
-
-            .status-finalizada {
-                display: inline-block;
-                background: #E6F4EA;
-                color: #237A45;
-                padding: 6px 10px;
-                border-radius: 999px;
-                font-size: 12px;
-                font-weight: bold;
-            }
-
-            .btn-devolver {
-                background: #2474B8;
-                color: white;
-                padding: 9px 14px;
-                border: none;
-                border-radius: 6px;
-                cursor: pointer;
-                font-weight: bold;
-            }
-
-            .btn-devolver:hover {
-                background: #175A94;
-            }
-
-            .devolvido {
-                color: #237A45;
-                font-weight: bold;
-            }
-
-            .vazio {
-                text-align: center;
-                padding: 25px;
-                color: #718096;
-            }
-
-            @media (max-width: 700px) {
-                body {
-                    padding: 15px;
-                }
-
-                .form-grid {
-                    grid-template-columns: 1fr;
-                }
-
-                .campo-completo {
-                    grid-column: auto;
-                }
-
-                .acoes {
-                    grid-column: auto;
-                }
-
-                .card {
-                    padding: 18px;
-                }
-
-                .topo h1 {
-                    font-size: 23px;
-                }
-            }
-        </style>
-    </head>
-
-    <body>
-        <div class="container">
-
-            <div class="topo">
-                <div>
-                    <h1>Locações de Equipamentos</h1>
-                    <p class="subtitulo">
-                        Registre locações, acompanhe devoluções e controle a disponibilidade dos equipamentos.
-                    </p>
-                </div>
-
-                <a href="/" class="voltar">← Voltar ao painel</a>
-            </div>
-
-            <div class="card">
-                <h2>Nova Locação</h2>
-
-                <form method="POST" class="form-grid">
-
-                    <div class="campo">
-                        <label>Cliente</label>
-                        <select name="cliente_id" required>
-                            <option value="">Selecione o cliente</option>
-                            {% for cliente in clientes %}
-                                <option value="{{ cliente.id }}">{{ cliente.nome }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-
-                    <div class="campo">
-                        <label>Equipamento</label>
-                        <select name="equipamento_id" required>
-                            <option value="">Selecione o equipamento</option>
-                            {% for equipamento in equipamentos %}
-                                <option value="{{ equipamento.id }}">{{ equipamento.nome }} - {{ equipamento.modelo }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-
-                    <div class="campo">
-                        <label>Modalidade</label>
-                        <select name="modalidade" required>
-                            <option value="Diária">Diária</option>
-                            <option value="Semanal">Semanal</option>
-                            <option value="Mensal">Mensal</option>
-                            <option value="Personalizada">Personalizada</option>
-                        </select>
-                    </div>
-
-                    <div class="campo">
-                        <label>Data da retirada</label>
-                        <input type="date" name="data_retirada" required>
-                    </div>
-
-                    <div class="campo">
-                        <label>Previsão de devolução</label>
-                        <input type="date" name="data_prevista" required>
-                    </div>
-
-                    <div class="campo">
-                        <label>Valor da locação</label>
-                        <input type="number" step="0.01" name="valor" required>
-                    </div>
-
-                    <div class="campo campo-completo">
-                        <label>Observações</label>
-                        <textarea name="observacoes"></textarea>
-                    </div>
-
-                    <div class="acoes">
-                        <button type="submit" class="botao-primario">Registrar Locação</button>
-                    </div>
-
-                </form>
-            </div>
-
-            <div class="card">
-                <div class="card-header">
-                    <h2>Locações Registradas</h2>
-                    <span class="badge">{{ registros|length }} registro(s)</span>
-                </div>
-
-                <div class="tabela-container">
-
-<table class="tabela-locacoes">
-    <thead>
-        <tr>
-            <th>Cliente</th>
-            <th>Equipamento</th>
-            <th>Modalidade</th>
-            <th>Retirada</th>
-            <th>Devolução prevista</th>
-            <th>Valor</th>
-            <th>Situação</th>
-            <th>Ações</th>
-        </tr>
-    </thead>
-
-    <tbody>
-        {% for registro in registros %}
-        <tr>
-            <td>{{ registro.cliente_nome }}</td>
-            <td>{{ registro.equipamento_nome }}</td>
-            <td>{{ registro.modalidade }}</td>
-
-            <td>
-                {{ registro.data_retirada[8:10] }}/{{ registro.data_retirada[5:7] }}/{{ registro.data_retirada[0:4] }}
-            </td>
-
-            <td>
-                {{ registro.data_prevista_devolucao[8:10] }}/{{ registro.data_prevista_devolucao[5:7] }}/{{ registro.data_prevista_devolucao[0:4] }}
-            </td>
-
-            <td>
-                R$ {{ "%.2f"|format(registro.valor) }}
-            </td>
-
-            <td>
-                {% if registro.situacao == "Ativa" %}
-                    {% if registro.data_prevista_devolucao < hoje %}
-                        <span style="background:#FDE8E8;
-                                     color:#B42318;
-                                     padding:6px 12px;
-                                     border-radius:20px;
-                                     font-size:12px;
-                                     font-weight:bold;">
-                            ⚠ Atrasada
-                        </span>
-                    {% else %}
-                        <span class="status-ativa">Ativa</span>
-                    {% endif %}
-                {% else %}
-                    <span class="status-finalizada">Finalizada</span>
-                {% endif %}
-            </td>
-
-            <td>
-                {% if registro.situacao == "Ativa" %}
-                    <form method="POST"
-                          action="{{ url_for('devolver_locacao', locacao_id=registro.id) }}"
-                          onsubmit="return confirm('Confirmar devolução deste equipamento?');">
-
-                        <button type="submit" class="btn-devolver">
-                            Registrar devolução
-                        </button>
-                    </form>
-                {% else %}
-                    <span class="devolvido">✓ Devolvido</span>
-                {% endif %}
-            </td>
-        </tr>
-
-        {% else %}
-        <tr>
-            <td colspan="8" class="vazio">
-                Nenhuma locação cadastrada até o momento.
-            </td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
-
-                </div>
-            </div>
-
-        </div>
-    </body>
-    </html>
-
-    """,
+    return render_template(
+        "locacoes.html",
         clientes=clientes,
         equipamentos=equipamentos,
         registros=registros,
@@ -2495,16 +2236,15 @@ def locacoes():
 @app.route("/locacoes/devolver/<int:locacao_id>", methods=["POST"])
 def devolver_locacao(locacao_id):
 
-    from datetime import date
-
+    empresa_id = session["empresa_id"]
     conexao = conectar()
 
     try:
         locacao = conexao.execute("""
             SELECT equipamento_id, situacao
             FROM locacoes
-            WHERE id = ? AND empresa_id = 1
-        """, (locacao_id,)).fetchone()
+            WHERE id = ? AND empresa_id = ?
+        """, (locacao_id, empresa_id)).fetchone()
 
         if locacao is None or locacao["situacao"] != "Ativa":
             return redirect(url_for("locacoes"))
@@ -2515,18 +2255,18 @@ def devolver_locacao(locacao_id):
             SET situacao = 'Finalizada',
                 data_devolucao = ?
             WHERE id = ?
-              AND empresa_id = 1
+              AND empresa_id = ?
               AND situacao = 'Ativa'
-        """, (date.today().isoformat(), locacao_id))
+        """, (date.today().isoformat(), locacao_id, empresa_id))
 
         # Libera o equipamento para outra locação
         conexao.execute("""
             UPDATE equipamentos
             SET situacao = 'Disponível'
             WHERE id = ?
-              AND empresa_id = 1
+              AND empresa_id = ?
               AND situacao = 'Alugado'
-        """, (locacao["equipamento_id"],))
+        """, (locacao["equipamento_id"], empresa_id))
 
         conexao.commit()
 
@@ -2606,6 +2346,7 @@ def contas_receber():
 @app.route("/contas-pagar", methods=["GET", "POST"])
 def contas_pagar():
 
+    empresa_id = session["empresa_id"]
     conexao = conectar()
 
     if request.method == "POST":
@@ -2630,7 +2371,7 @@ def contas_pagar():
             )
             VALUES (?, ?, ?, ?, ?, ?, 'Pendente', ?)
         """, (
-            1,
+            empresa_id,
             descricao,
             categoria,
             fornecedor,
@@ -2646,9 +2387,9 @@ def contas_pagar():
 
     registros = conexao.execute("""
         SELECT * FROM contas_pagar
-        WHERE empresa_id = 1
+        WHERE empresa_id = ?
         ORDER BY data_vencimento
-    """).fetchall()
+    """, (empresa_id,)).fetchall()
 
     conexao.close()
 
@@ -2662,17 +2403,40 @@ def contas_pagar():
 @app.route("/contas-pagar/pagar/<int:id>", methods=["POST"])
 def pagar_conta(id):
 
+    empresa_id = session["empresa_id"]
     conexao = conectar()
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
+        pagamento = conexao.execute("""
+            UPDATE contas_pagar
+            SET situacao = 'Paga',
+                data_pagamento = date('now', 'localtime')
+            WHERE id = ? AND empresa_id = ?
+        """, (id, empresa_id))
 
-    conexao.execute("""
-        UPDATE contas_pagar
-        SET situacao = 'Paga',
-            data_pagamento = date('now', 'localtime')
-        WHERE id = ? AND empresa_id = 1
-    """, (id,))
+        if pagamento.rowcount:
+            conexao.execute("""
+                UPDATE rh_comissoes_fechamentos
+                SET situacao = 'Paga'
+                WHERE empresa_id = ? AND conta_pagar_id = ?
+            """, (empresa_id, id))
+            conexao.execute("""
+                UPDATE comissoes
+                SET situacao = 'Paga'
+                WHERE empresa_id = ? AND conta_pagar_id = ?
+            """, (empresa_id, id))
+            conexao.execute("""
+                UPDATE rh_comissoes_itens
+                SET situacao = 'Paga'
+                WHERE empresa_id = ? AND conta_pagar_id = ?
+            """, (empresa_id, id))
 
-    conexao.commit()
-    conexao.close()
+        conexao.commit()
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        conexao.close()
 
     return redirect(url_for("contas_pagar"))
 # ==========================================
@@ -3285,8 +3049,10 @@ def vendas():
             cliente_id = int(request.form.get("cliente_id", ""))
             produto_id = int(request.form.get("produto_id", ""))
             quantidade = int(request.form.get("quantidade", ""))
+            vendedor_texto = request.form.get("vendedor_id", "").strip()
+            vendedor_id = int(vendedor_texto) if vendedor_texto else None
         except (ValueError, TypeError):
-            return "Cliente, produto ou quantidade invalida.", 400
+            return "Cliente, produto, vendedor ou quantidade inválida.", 400
 
         if cliente_id <= 0 or produto_id <= 0 or quantidade <= 0:
             return "Informe dados validos para a venda.", 400
@@ -3304,6 +3070,54 @@ def vendas():
 
             if cliente is None:
                 raise ValueError("Cliente nao encontrado.")
+
+            vendedores_ativos = conexao_venda.execute("""
+                SELECT id, nome
+                FROM colaboradores
+                WHERE empresa_id = ? AND situacao = 'Ativo'
+                  AND comissionado = 1
+                ORDER BY nome
+            """, (empresa_id,)).fetchall()
+
+            if vendedores_ativos and vendedor_id is None:
+                raise ValueError("Selecione o vendedor responsável pela venda.")
+
+            percentual_aplicado = None
+            valor_comissao = None
+            if vendedor_id is not None:
+                vendedor = conexao_venda.execute("""
+                    SELECT id FROM colaboradores
+                    WHERE id = ? AND empresa_id = ?
+                      AND situacao = 'Ativo' AND comissionado = 1
+                """, (vendedor_id, empresa_id)).fetchone()
+                if vendedor is None:
+                    raise ValueError("Vendedor não encontrado ou não habilitado.")
+
+                configuracao_comissao = conexao_venda.execute("""
+                    SELECT percentual_comissao, base_comissao
+                    FROM rh_configuracoes
+                    WHERE empresa_id = ?
+                """, (empresa_id,)).fetchone()
+                if (
+                    configuracao_comissao is None
+                    or configuracao_comissao["percentual_comissao"] is None
+                ):
+                    raise ValueError("Configure o percentual de comissão no RH.")
+
+                percentual_aplicado = Decimal(
+                    str(configuracao_comissao["percentual_comissao"])
+                )
+                base_aplicada = (
+                    configuracao_comissao["base_comissao"] or "empresa"
+                )
+                if base_aplicada not in ("empresa", "individual"):
+                    raise ValueError("A base de comissão configurada é inválida.")
+                if (
+                    not percentual_aplicado.is_finite()
+                    or percentual_aplicado < 0
+                    or percentual_aplicado > 100
+                ):
+                    raise ValueError("O percentual de comissão configurado é inválido.")
 
             produto = conexao_venda.execute("""
                 SELECT id, nome, preco_venda, quantidade_estoque
@@ -3328,6 +3142,11 @@ def vendas():
                 raise ValueError("Preco do produto invalido.")
 
             total = preco * quantidade
+            valor_comissao = None
+            if percentual_aplicado is not None:
+                valor_comissao = (
+                    total * percentual_aplicado / Decimal("100")
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             data_venda = date.today().isoformat()
 
             # Desconta o estoque somente se houver saldo
@@ -3346,13 +3165,40 @@ def vendas():
             registro = conexao_venda.execute("""
                 INSERT INTO vendas
                     (empresa_id, cliente_id, data_venda,
-                     valor_total, situacao)
-                VALUES (?, ?, ?, ?, 'Concluida')
+                     valor_total, situacao, vendedor_id)
+                VALUES (?, ?, ?, ?, 'Concluida', ?)
             """, (
-                empresa_id, cliente_id, data_venda, float(total)
+                empresa_id, cliente_id, data_venda, float(total), vendedor_id
             ))
 
             venda_id = registro.lastrowid
+
+            if vendedor_id is not None and percentual_aplicado is not None:
+                if base_aplicada == "individual":
+                    conexao_venda.execute("""
+                        INSERT INTO comissoes (
+                            empresa_id, venda_id, colaborador_id, competencia,
+                            percentual, valor, situacao
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, 'Pendente de conferência')
+                    """, (
+                        empresa_id, venda_id, vendedor_id,
+                        data_venda[:7], float(percentual_aplicado),
+                        float(valor_comissao)
+                    ))
+                else:
+                    for colaborador in vendedores_ativos:
+                        conexao_venda.execute("""
+                            INSERT INTO rh_comissoes_itens (
+                                empresa_id, colaborador_id, origem, venda_id,
+                                competencia, percentual, valor
+                            )
+                            VALUES (?, ?, 'vendas_empresa', ?, ?, ?, ?)
+                        """, (
+                            empresa_id, colaborador["id"], venda_id,
+                            data_venda[:7], float(percentual_aplicado),
+                            float(valor_comissao)
+                        ))
 
             # Registra o produto vendido
             conexao_venda.execute("""
@@ -3406,8 +3252,11 @@ def vendas():
                 v.data_venda,
                 v.valor_total,
                 v.situacao,
-             
-                COALESCE(c.nome, 'Nao informado') AS cliente,
+                COALESCE(vend.nome, 'Não informado') AS vendedor,
+                COALESCE(cm.percentual, item.percentual) AS percentual_comissao,
+                COALESCE(cm.valor, item.valor) AS valor_comissao,
+                COALESCE(cm.situacao, item.situacao) AS situacao_comissao,
+                COALESCE(c.nome, 'Não informado') AS cliente,
                 COALESCE((
                     SELECT GROUP_CONCAT(
                         COALESCE(p.nome, 'Produto nao encontrado')
@@ -3426,6 +3275,17 @@ def vendas():
             LEFT JOIN clientes c
                 ON c.id = v.cliente_id
                 AND c.empresa_id = v.empresa_id
+            LEFT JOIN colaboradores vend
+                ON vend.id = v.vendedor_id
+                AND vend.empresa_id = v.empresa_id
+            LEFT JOIN comissoes cm
+                ON cm.venda_id = v.id
+                AND cm.empresa_id = v.empresa_id
+            LEFT JOIN rh_comissoes_itens item
+                ON item.venda_id = v.id
+                AND item.colaborador_id = v.vendedor_id
+                AND item.empresa_id = v.empresa_id
+                AND item.origem = 'vendas_empresa'
             WHERE v.empresa_id = ?
               AND substr(v.data_venda, 1, 7) = ?
             ORDER BY v.data_venda DESC, v.id DESC
@@ -3458,6 +3318,29 @@ def vendas():
             WHERE empresa_id = ?
             ORDER BY nome
         """, (empresa_id,)).fetchall()
+
+        vendedores = conexao.execute("""
+            SELECT id, nome
+            FROM colaboradores
+            WHERE empresa_id = ? AND situacao = 'Ativo'
+              AND comissionado = 1
+            ORDER BY nome
+        """, (empresa_id,)).fetchall()
+
+        configuracao_comissao = conexao.execute("""
+            SELECT percentual_comissao, base_comissao,
+                   percentual_comissao_locacao
+            FROM rh_configuracoes
+            WHERE empresa_id = ?
+        """, (empresa_id,)).fetchone()
+        percentual_comissao = (
+            configuracao_comissao["percentual_comissao"]
+            if configuracao_comissao else None
+        )
+        base_comissao = (
+            configuracao_comissao["base_comissao"]
+            if configuracao_comissao else "empresa"
+        )
    
 
     finally:
@@ -3468,6 +3351,9 @@ def vendas():
         mes=date.today().strftime("%m/%Y"),
         clientes=lista_clientes,
         produtos=lista_produtos,
+        vendedores=vendedores,
+        percentual_comissao=percentual_comissao,
+        base_comissao=base_comissao,
         total_vendas_mes=total_vendas_mes,
         faturamento_mes=faturamento_mes
     )

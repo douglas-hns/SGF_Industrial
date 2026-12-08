@@ -344,8 +344,8 @@ tbody tr:hover {
                             <tr>
                                 <td>{{ registro['cliente_nome'] }}</td>
                                 <td>{{ registro['descricao'] }}</td>
-                                <td>R$ {{ "%.2f"|format(registro['valor']) }}</td>
-                                <td>{{ registro['data_vencimento'] }}</td>
+                                <td>{{ registro['valor']|moeda_br }}</td>
+                                <td>{{ registro['data_vencimento']|data_br }}</td>
 
                                 <td>
                                     {% if registro['situacao'] == 'Pendente' %}

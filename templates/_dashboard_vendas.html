@@ -1,0 +1,55 @@
+<section class="dashboard-vendas {% if dashboard_compacto|default(false) %}dashboard-vendas-compacto{% endif %}"
+         data-dashboard-vendas
+         data-endpoint="{{ url_for('api_dashboard_vendas') }}">
+    <div class="dashboard-vendas-cabecalho">
+        <div>
+            <h2>Vendas e locações em tempo real</h2>
+            <p>Valores de vendas e contratos de locação. Atualização automática a cada 30 segundos.</p>
+        </div>
+        {% if dashboard_compacto|default(false) %}
+        <span class="dashboard-vendas-filtro">Mês atual</span>
+        <input type="hidden" data-mes-vendas>
+        {% else %}
+        <label class="dashboard-vendas-filtro">
+            Consultar mês
+            <input type="month" data-mes-vendas>
+        </label>
+        {% endif %}
+    </div>
+
+    <div class="dashboard-metricas">
+        <div class="dashboard-metrica dashboard-metrica--vendas">
+            <span>Total vendido</span>
+            <strong data-vendas-total-painel>R$ 0,00</strong>
+        </div>
+        <div class="dashboard-metrica dashboard-metrica--quantidade">
+            <span>Vendas registradas</span>
+            <strong data-vendas-quantidade-painel>0</strong>
+        </div>
+        <div class="dashboard-metrica dashboard-metrica--ticket">
+            <span>Ticket médio</span>
+            <strong data-vendas-ticket>R$ 0,00</strong>
+        </div>
+        <div class="dashboard-metrica dashboard-metrica--locacoes">
+            <span>Contratos de locação iniciados</span>
+            <strong><span data-locacoes-quantidade>0</span> · <span data-locacoes-total>R$ 0,00</span></strong>
+        </div>
+        <div class="dashboard-metrica dashboard-metrica--comercializado">
+            <span>Total comercializado</span>
+            <strong data-comercializado-total>R$ 0,00</strong>
+        </div>
+        <div class="dashboard-metrica dashboard-metrica--recebido">
+            <span>Recebido das locações</span>
+            <strong data-locacoes-recebido>R$ 0,00</strong>
+        </div>
+    </div>
+
+    <div class="dashboard-grafico-scroll">
+        <div class="dashboard-grafico" data-grafico-vendas role="img" aria-label="Gráfico de faturamento diário das vendas"></div>
+    </div>
+    <div class="dashboard-legenda" aria-label="Legenda do gráfico">
+        <span><i class="legenda-vendas"></i>Vendas</span>
+        <span><i class="legenda-locacoes"></i>Valor dos contratos de locação</span>
+    </div>
+    <p class="dashboard-vendas-atualizacao" data-atualizacao-vendas aria-live="polite">Carregando dados das vendas e locações...</p>
+</section>

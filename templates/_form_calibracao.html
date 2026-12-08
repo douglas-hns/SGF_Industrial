@@ -1,0 +1,77 @@
+<form method="POST" class="form-calibracao" action="{% if editar %}{{ url_for('editar_calibracao', calibracao_id=editar.id) }}{% else %}{{ url_for('calibracoes') }}{% endif %}">
+    <div class="grade-calibracao">
+        <div class="campo-calibracao">
+            <label for="cliente_id">Cliente</label>
+            <select id="cliente_id" name="cliente_id" required>
+                <option value="">Selecione o cliente</option>
+                {% for cliente in clientes %}
+                <option value="{{ cliente.id }}" {% if editar and editar.cliente_id == cliente.id %}selected{% endif %}>{{ cliente.nome }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="campo-calibracao">
+            <label for="nome_equipamento">Equipamento</label>
+            <input id="nome_equipamento" name="nome_equipamento" required maxlength="150" value="{{ editar.nome_equipamento if editar else '' }}" placeholder="Ex.: Detector de gases">
+        </div>
+        <div class="campo-calibracao">
+            <label for="marca">Marca</label>
+            <input id="marca" name="marca" maxlength="100" value="{{ editar.marca if editar else '' }}">
+        </div>
+        <div class="campo-calibracao">
+            <label for="modelo">Modelo</label>
+            <input id="modelo" name="modelo" maxlength="100" value="{{ editar.modelo if editar else '' }}">
+        </div>
+        <div class="campo-calibracao">
+            <label for="numero_serie">Número de série</label>
+            <input id="numero_serie" name="numero_serie" required maxlength="100" value="{{ editar.numero_serie if editar else '' }}">
+        </div>
+        <div class="campo-calibracao">
+            <label for="tipo_gas">Gás detectado</label>
+            <input id="tipo_gas" name="tipo_gas" maxlength="100" value="{{ editar.tipo_gas if editar else '' }}" placeholder="Ex.: CO, H₂S, O₂">
+        </div>
+        <div class="campo-calibracao">
+            <label for="data_entrada">Data de entrada</label>
+            <input id="data_entrada" type="date" name="data_entrada" required value="{{ editar.data_entrada if editar else hoje }}">
+        </div>
+        <div class="campo-calibracao">
+            <label for="tecnico_responsavel">Técnico responsável</label>
+            <input id="tecnico_responsavel" name="tecnico_responsavel" maxlength="120" value="{{ editar.tecnico_responsavel if editar else '' }}">
+        </div>
+        <div class="campo-calibracao">
+            <label for="situacao">Andamento do serviço</label>
+            <select id="situacao" name="situacao" required>
+                {% for situacao in situacoes_calibracao %}
+                <option value="{{ situacao }}" {% if (editar and editar.situacao == situacao) or (not editar and situacao == 'Recebido') %}selected{% endif %}>{{ situacao }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="campo-calibracao">
+            <label for="resultado">Resultado</label>
+            <select id="resultado" name="resultado" required>
+                {% for resultado in resultados_calibracao %}
+                <option value="{{ resultado }}" {% if (editar and editar.resultado == resultado) or (not editar and resultado == 'Pendente') %}selected{% endif %}>{{ resultado }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="campo-calibracao">
+            <label for="data_conclusao">Data de conclusão</label>
+            <input id="data_conclusao" type="date" name="data_conclusao" value="{{ editar.data_conclusao or '' if editar else '' }}">
+        </div>
+        <div class="campo-calibracao">
+            <label for="proxima_calibracao">Próxima calibração</label>
+            <input id="proxima_calibracao" type="date" name="proxima_calibracao" value="{{ editar.proxima_calibracao or '' if editar else '' }}">
+        </div>
+        <div class="campo-calibracao">
+            <label for="numero_certificado">Número do certificado</label>
+            <input id="numero_certificado" name="numero_certificado" maxlength="100" value="{{ editar.numero_certificado if editar else '' }}">
+        </div>
+        <div class="campo-calibracao campo-calibracao-completo">
+            <label for="observacoes">Observações do serviço</label>
+            <textarea id="observacoes" name="observacoes" maxlength="2000">{{ editar.observacoes if editar else '' }}</textarea>
+        </div>
+        <div class="acoes-calibracao">
+            <button type="submit" class="botao-calibracao">{% if editar %}Salvar atualização{% else %}Registrar equipamento para calibração{% endif %}</button>
+            {% if editar %}<a class="botao-cancelar-calibracao" href="{{ url_for('calibracoes') }}">Cancelar</a>{% endif %}
+        </div>
+    </div>
+</form>

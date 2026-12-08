@@ -120,6 +120,36 @@ def criar_tabelas():
             FOREIGN KEY (equipamento_id) REFERENCES equipamentos(id)
         )
     """)
+
+    # Registros de calibração de equipamentos recebidos dos clientes
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS calibracoes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            cliente_id INTEGER NOT NULL,
+            nome_equipamento TEXT NOT NULL,
+            marca TEXT,
+            modelo TEXT,
+            numero_serie TEXT NOT NULL,
+            tipo_gas TEXT,
+            data_entrada TEXT NOT NULL,
+            tecnico_responsavel TEXT,
+            situacao TEXT NOT NULL DEFAULT 'Recebido',
+            resultado TEXT NOT NULL DEFAULT 'Pendente',
+            data_conclusao TEXT,
+            proxima_calibracao TEXT,
+            numero_certificado TEXT,
+            observacoes TEXT,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (cliente_id) REFERENCES clientes(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_calibracoes_empresa_data
+        ON calibracoes (empresa_id, data_entrada)
+    """)
+
         # Tabela de contas a receber
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS contas_receber (
@@ -183,6 +213,144 @@ def criar_tabelas():
     """)
 
 
+
+    # Cadastro de colaboradores e resumo mensal de ponto
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS colaboradores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            nome TEXT NOT NULL,
+            documento TEXT,
+            cargo TEXT NOT NULL,
+            data_admissao TEXT,
+            telefone TEXT,
+            tipo_contratacao TEXT,
+            remuneracao_mensal REAL,
+            situacao TEXT NOT NULL DEFAULT 'Ativo',
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+        )
+    """)
+
+    colunas_colaboradores = [
+        coluna["name"]
+        for coluna in cursor.execute(
+            "PRAGMA table_info(colaboradores)"
+        ).fetchall()
+    ]
+    if "comissionado" not in colunas_colaboradores:
+        cursor.execute("""
+            ALTER TABLE colaboradores
+            ADD COLUMN comissionado INTEGER NOT NULL DEFAULT 0
+        """)
+    if "comissionado_locacao" not in colunas_colaboradores:
+        cursor.execute("""
+            ALTER TABLE colaboradores
+            ADD COLUMN comissionado_locacao INTEGER NOT NULL DEFAULT 0
+        """)
+    if "tipo_contratacao" not in colunas_colaboradores:
+        cursor.execute("""
+            ALTER TABLE colaboradores
+            ADD COLUMN tipo_contratacao TEXT
+        """)
+    if "remuneracao_mensal" not in colunas_colaboradores:
+        cursor.execute("""
+            ALTER TABLE colaboradores
+            ADD COLUMN remuneracao_mensal REAL
+        """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_configuracoes (
+            empresa_id INTEGER PRIMARY KEY,
+            percentual_comissao REAL,
+            base_comissao TEXT NOT NULL DEFAULT 'empresa',
+            percentual_comissao_locacao REAL,
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+        )
+    """)
+    colunas_configuracao_rh = [
+        coluna["name"]
+        for coluna in cursor.execute("PRAGMA table_info(rh_configuracoes)").fetchall()
+    ]
+    if "base_comissao" not in colunas_configuracao_rh:
+        cursor.execute("""
+            ALTER TABLE rh_configuracoes
+            ADD COLUMN base_comissao TEXT NOT NULL DEFAULT 'empresa'
+        """)
+    if "percentual_comissao_locacao" not in colunas_configuracao_rh:
+        cursor.execute("""
+            ALTER TABLE rh_configuracoes
+            ADD COLUMN percentual_comissao_locacao REAL
+        """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_ponto (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            horas_normais REAL NOT NULL DEFAULT 0,
+            horas_extras REAL NOT NULL DEFAULT 0,
+            faltas_horas REAL NOT NULL DEFAULT 0,
+            atrasos_minutos INTEGER NOT NULL DEFAULT 0,
+            observacoes TEXT,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, colaborador_id, competencia),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_beneficios (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            vale_transporte REAL NOT NULL DEFAULT 0 CHECK (vale_transporte >= 0),
+            vale_alimentacao REAL NOT NULL DEFAULT 0 CHECK (vale_alimentacao >= 0),
+            observacoes TEXT,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, colaborador_id, competencia),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_beneficios_lancamentos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            tipo TEXT NOT NULL CHECK (
+                tipo IN ('Vale-transporte', 'Vale-alimentação')
+            ),
+            conta_pagar_id INTEGER NOT NULL UNIQUE,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, competencia, tipo),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (conta_pagar_id) REFERENCES contas_pagar(id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_beneficios_contas_pagar (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            tipo TEXT NOT NULL CHECK (
+                tipo IN ('Vale-transporte', 'Vale-alimentação')
+            ),
+            conta_pagar_id INTEGER NOT NULL UNIQUE,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, colaborador_id, competencia, tipo),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id),
+            FOREIGN KEY (conta_pagar_id) REFERENCES contas_pagar(id)
+        )
+    """)
+
     # Tabela de vendas
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS vendas (
@@ -198,6 +366,15 @@ def criar_tabelas():
         )
     """)
 
+
+    colunas_vendas = [
+        coluna["name"]
+        for coluna in cursor.execute(
+            "PRAGMA table_info(vendas)"
+        ).fetchall()
+    ]
+    if "vendedor_id" not in colunas_vendas:
+        cursor.execute("ALTER TABLE vendas ADD COLUMN vendedor_id INTEGER")
 
     # Tabela de itens das vendas
     cursor.execute("""
@@ -215,6 +392,104 @@ def criar_tabelas():
         )
     """)
 
+
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS comissoes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            venda_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            percentual REAL NOT NULL,
+            valor REAL NOT NULL,
+            situacao TEXT NOT NULL DEFAULT 'Pendente de conferência',
+            conta_pagar_id INTEGER,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, venda_id),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (venda_id) REFERENCES vendas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id)
+        )
+    """)
+
+    colunas_comissoes = [
+        coluna["name"]
+        for coluna in cursor.execute(
+            "PRAGMA table_info(comissoes)"
+        ).fetchall()
+    ]
+    if "fechamento_id" not in colunas_comissoes:
+        cursor.execute("ALTER TABLE comissoes ADD COLUMN fechamento_id INTEGER")
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_comissoes_itens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            origem TEXT NOT NULL CHECK (
+                origem IN ('vendas_empresa', 'locacoes_empresa')
+            ),
+            venda_id INTEGER,
+            locacao_id INTEGER,
+            competencia TEXT NOT NULL,
+            percentual REAL NOT NULL,
+            valor REAL NOT NULL,
+            situacao TEXT NOT NULL DEFAULT 'Pendente de conferência',
+            fechamento_id INTEGER,
+            conta_pagar_id INTEGER,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            CHECK (
+                (origem = 'vendas_empresa' AND venda_id IS NOT NULL AND locacao_id IS NULL)
+                OR (origem = 'locacoes_empresa' AND locacao_id IS NOT NULL AND venda_id IS NULL)
+            ),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id),
+            FOREIGN KEY (venda_id) REFERENCES vendas(id),
+            FOREIGN KEY (locacao_id) REFERENCES locacoes(id),
+            FOREIGN KEY (fechamento_id) REFERENCES rh_comissoes_fechamentos(id),
+            FOREIGN KEY (conta_pagar_id) REFERENCES contas_pagar(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_rh_comissoes_venda_funcionario
+        ON rh_comissoes_itens (empresa_id, venda_id, colaborador_id)
+        WHERE venda_id IS NOT NULL
+    """)
+    cursor.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_rh_comissoes_locacao_funcionario
+        ON rh_comissoes_itens (empresa_id, locacao_id, colaborador_id)
+        WHERE locacao_id IS NOT NULL
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_comissoes_fechamentos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            valor REAL NOT NULL CHECK (valor >= 0),
+            quantidade_vendas INTEGER NOT NULL DEFAULT 0,
+            situacao TEXT NOT NULL DEFAULT 'Conferida',
+            conta_pagar_id INTEGER,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            origem_comissao TEXT NOT NULL DEFAULT 'vendas_individual',
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id),
+            FOREIGN KEY (conta_pagar_id) REFERENCES contas_pagar(id)
+        )
+    """)
+    colunas_fechamento_comissoes = [
+        coluna["name"]
+        for coluna in cursor.execute(
+            "PRAGMA table_info(rh_comissoes_fechamentos)"
+        ).fetchall()
+    ]
+    if "origem_comissao" not in colunas_fechamento_comissoes:
+        cursor.execute("""
+            ALTER TABLE rh_comissoes_fechamentos
+            ADD COLUMN origem_comissao TEXT NOT NULL DEFAULT 'vendas_individual'
+        """)
 
 
     conexao.commit()

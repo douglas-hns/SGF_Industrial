@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block titulo %}Editar cliente - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+
+.container { width:100%; margin:0; }
+.topo,.cabecalho { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px; background:#C5D5E8; padding:14px 18px; border:none; border-radius:6px; }
+.topo h1,.cabecalho h1 { color:#1E293B; margin:0 0 4px; font-size:22px; font-weight:600; }
+.topo .subtitulo,.cabecalho p { color:#46566A; margin:0; font-size:14px; }
+.voltar,.cancelar,.btn-cancelar { display:inline-block; background:#FFFFFF; color:#17365D; padding:9px 13px; border:1px solid #DCE3EC; border-radius:6px; font-size:13px; font-weight:600; text-decoration:none; }
+.voltar:hover,.cancelar:hover,.btn-cancelar:hover { background:#EAF0F7; }
+.card { background:#FFFFFF; border:1px solid #DCE3EC; border-radius:12px; padding:24px; box-shadow:0 4px 14px rgba(23,54,93,0.05); }
+.cabecalho-card { background:#E8EEF5; border:none; border-radius:5px; padding:12px 15px; margin-bottom:18px; }
+.cabecalho-card h2,.card > h2 { color:#1E3A5F; margin:0 0 4px; font-size:19px; font-weight:700; }
+.cabecalho-card p,.descricao { color:#718096; margin:0; font-size:13px; }
+form { padding:0; }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; }
+.campo { display:flex; flex-direction:column; gap:7px; }
+.campo-completo { grid-column:1 / -1; }
+label { color:#34465B; font-size:13px; font-weight:bold; }
+input,select { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-radius:6px; background:#FFFFFF; font-family:inherit; font-size:13px; color:#263445; }
+input:focus,select:focus { outline:none; border-color:#2864A5; box-shadow:0 0 0 3px rgba(40,100,165,0.10); }
+.acoes { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:20px; padding-top:18px; border-top:1px solid #DCE3EC; }
+.salvar,.btn-salvar { background:#17365D; color:#FFFFFF; border:none; border-radius:6px; padding:10px 16px; font-family:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.salvar:hover,.btn-salvar:hover { background:#245184; }
+@media (max-width:650px) { .form-grid { grid-template-columns:1fr; } .campo-completo { grid-column:auto; } .card { padding:18px; } }
+
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="container">
+        <div class="topo">
+            <div>
+                <h1>Editar cliente</h1>
+                <p class="subtitulo">
+                    Atualize as informações do cadastro.
+                </p>
+            </div>
+
+            <a class="voltar" href="{{ url_for('clientes') }}">
+                Voltar aos clientes
+            </a>
+        </div>
+
+        <div class="card">
+            <div class="cabecalho-card">
+                <h2>{{ cliente['nome'] }}</h2>
+                <p>Confira os dados antes de salvar as alterações.</p>
+            </div>
+
+            <form method="POST">
+                <div class="form-grid">
+                    <div class="campo">
+                        <label for="nome">Nome do cliente (obrigatório)</label>
+                        <input id="nome" name="nome"
+                               value="{{ cliente['nome'] }}" required>
+                    </div>
+
+                    <div class="campo">
+                        <label for="documento">CPF/CNPJ</label>
+                        <input id="documento" name="documento"
+                               value="{{ cliente['documento'] or '' }}">
+                    </div>
+
+                    <div class="campo">
+                        <label for="telefone">Telefone</label>
+                        <input id="telefone" name="telefone" type="tel"
+                               value="{{ cliente['telefone'] or '' }}">
+                    </div>
+
+                    <div class="campo">
+                        <label for="email">E-mail</label>
+                        <input id="email" name="email" type="email"
+                               value="{{ cliente['email'] or '' }}">
+                    </div>
+
+                    <div class="campo campo-completo">
+                        <label for="endereco">Endereço</label>
+                        <input id="endereco" name="endereco"
+                               value="{{ cliente['endereco'] or '' }}">
+                    </div>
+                </div>
+
+                <div class="acoes">
+                    <button class="salvar" type="submit">
+                        Salvar alterações
+                    </button>
+
+                    <a class="cancelar" href="{{ url_for('clientes') }}">
+                        Cancelar
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+{% endblock %}

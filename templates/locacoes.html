@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block titulo %}Locações - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+
+.container { width:100%; margin:0; }
+.topo { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px; background:#C5D5E8; padding:14px 18px; border:none; border-radius:6px; }
+.topo h1 { color:#1E293B; margin:0 0 4px; font-size:22px; font-weight:600; }
+.subtitulo { color:#46566A; margin:0; font-size:14px; }
+.card { background:#FFFFFF; border:1px solid #DCE3EC; border-radius:12px; padding:24px; box-shadow:0 4px 14px rgba(23,54,93,0.05); margin-bottom:22px; }
+.titulo-secao { background:#E8EEF5; border:none; border-radius:5px; padding:12px 15px; margin-bottom:18px; flex:1; }
+.titulo-secao h2 { color:#1E3A5F; margin:0 0 4px; font-size:19px; font-weight:700; }
+.titulo-secao p { color:#718096; margin:0; font-size:13px; }
+.secao-cabecalho { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+.badge { background:#E5EDF7; color:#17365D; padding:7px 14px; border-radius:20px; font-size:12px; font-weight:bold; }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; }
+.campo label { display:block; color:#34465B; font-size:13px; font-weight:bold; margin-bottom:8px; }
+.campo input,.campo select,.campo textarea { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-radius:6px; background:#FFFFFF; font-size:13px; color:#263445; }
+.campo textarea { min-height:90px; resize:vertical; }
+.campo-completo,.acoes { grid-column:1 / -1; }
+.acoes { display:flex; justify-content:flex-start; }
+.botao-primario,.btn-devolver { background:#17365D; color:#FFFFFF; border:none; padding:10px 16px; border-radius:6px; font-size:13px; font-weight:600; cursor:pointer; }
+.botao-primario:hover,.btn-devolver:hover { background:#245184; }
+.tabela-container { overflow-x:auto; border-radius:8px; }
+.tabela-locacoes { width:100%; border-collapse:collapse; background:#FFFFFF; min-width:950px; }
+.tabela-locacoes th { background:#DCE7F3; color:#17365D; padding:12px; text-align:left; border:1px solid #B8CADD; font-size:13px; }
+.tabela-locacoes td { padding:12px; border:1px solid #D5DFEA; color:#334155; font-size:13px; vertical-align:middle; }
+.tabela-locacoes tbody tr:nth-child(even) { background:#F4F7FB; }
+.tabela-locacoes tbody tr:hover { background:#EAF1F9; }
+.status-ativa,.status-finalizada,.status-atrasada { display:inline-block; padding:6px 10px; border-radius:999px; font-size:12px; font-weight:bold; white-space:nowrap; }
+.status-ativa { background:#FFF3D6; color:#946200; }
+.status-finalizada { background:#E6F4EA; color:#237A45; }
+.status-atrasada { background:#FDE8E8; color:#B42318; }
+.devolvido { color:#237A45; font-weight:bold; }
+.vazio { text-align:center; padding:25px; color:#718096; }
+@media (max-width:700px) { .form-grid { grid-template-columns:1fr; } .campo-completo,.acoes { grid-column:auto; } .card { padding:18px; } }
+
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="container">
+
+            <div class="topo">
+                <div>
+                    <h1>Locações de Equipamentos</h1>
+                    <p class="subtitulo">
+                        Registre locações, acompanhe devoluções e controle a disponibilidade dos equipamentos.
+                    </p>
+                </div>
+
+                
+            </div>
+
+            <div class="card">
+<div class="titulo-secao"><h2>Nova locação</h2><p>Preencha os dados para registrar a locação. A comissão da equipe habilitada segue a regra configurada no RH.</p></div>
+
+                <form method="POST" class="form-grid">
+
+                    <div class="campo">
+                        <label>Cliente</label>
+                        <select name="cliente_id" required>
+                            <option value="">Selecione o cliente</option>
+                            {% for cliente in clientes %}
+                                <option value="{{ cliente.id }}">{{ cliente.nome }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="campo">
+                        <label>Equipamento</label>
+                        <select name="equipamento_id" required>
+                            <option value="">Selecione o equipamento</option>
+                            {% for equipamento in equipamentos %}
+                                <option value="{{ equipamento.id }}">{{ equipamento.nome }} - {{ equipamento.modelo }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="campo">
+                        <label>Modalidade</label>
+                        <select name="modalidade" required>
+                            <option value="Diária">Diária</option>
+                            <option value="Semanal">Semanal</option>
+                            <option value="Mensal">Mensal</option>
+                            <option value="Personalizada">Personalizada</option>
+                        </select>
+                    </div>
+
+                    <div class="campo">
+                        <label>Data da retirada</label>
+                        <input type="date" name="data_retirada" required>
+                    </div>
+
+                    <div class="campo">
+                        <label>Previsão de devolução</label>
+                        <input type="date" name="data_prevista" required>
+                    </div>
+
+                    <div class="campo">
+                        <label>Valor da locação</label>
+                        <input type="number" step="0.01" name="valor" required>
+                    </div>
+
+                    <div class="campo campo-completo">
+                        <label>Observações</label>
+                        <textarea name="observacoes"></textarea>
+                    </div>
+
+                    <div class="acoes">
+                        <button type="submit" class="botao-primario">Registrar Locação</button>
+                    </div>
+
+                </form>
+            </div>
+
+            <div class="card"><div class="secao-cabecalho"><div class="titulo-secao"><h2>Locações registradas</h2><p>Acompanhe as locações ativas, os prazos e as devoluções.</p></div><span class="badge">{{ registros|length }} registro(s)</span></div>
+
+                <div class="tabela-container">
+
+<table class="tabela-locacoes">
+    <thead>
+        <tr>
+            <th>Cliente</th>
+            <th>Equipamento</th>
+            <th>Modalidade</th>
+            <th>Retirada</th>
+            <th>Devolução prevista</th>
+            <th>Valor</th>
+            <th>Situação</th>
+            <th>Ações</th>
+        </tr>
+    </thead>
+
+    <tbody>
+        {% for registro in registros %}
+        <tr>
+            <td>{{ registro.cliente_nome }}</td>
+            <td>{{ registro.equipamento_nome }}</td>
+            <td>{{ registro.modalidade }}</td>
+
+            <td>
+                {{ registro.data_retirada|data_br }}
+            </td>
+
+            <td>
+                {{ registro.data_prevista_devolucao|data_br }}
+            </td>
+
+            <td>
+                {{ registro.valor|moeda_br }}
+            </td>
+
+            <td>
+                {% if registro.situacao == "Ativa" %}
+                    {% if registro.data_prevista_devolucao < hoje %}
+                        <span class="status-atrasada">Atrasada</span>
+                    {% else %}
+                        <span class="status-ativa">Ativa</span>
+                    {% endif %}
+                {% else %}
+                    <span class="status-finalizada">Finalizada</span>
+                {% endif %}
+            </td>
+
+            <td>
+                {% if registro.situacao == "Ativa" %}
+                    <form method="POST"
+                          action="{{ url_for('devolver_locacao', locacao_id=registro.id) }}"
+                          onsubmit="return confirm('Confirmar devolução deste equipamento?');">
+
+                        <button type="submit" class="btn-devolver">
+                            Registrar devolução
+                        </button>
+                    </form>
+                {% else %}
+                    <span class="devolvido">Devolvido</span>
+                {% endif %}
+            </td>
+        </tr>
+
+        {% else %}
+        <tr>
+            <td colspan="8" class="vazio">
+                Nenhuma locação cadastrada até o momento.
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+                </div>
+            </div>
+
+        </div>
+{% endblock %}

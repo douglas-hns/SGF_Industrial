@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block titulo %}Editar colaborador - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+.container { width:100%; margin:0; }
+.topo { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px; background:#C5D5E8; padding:14px 18px; border:none; border-radius:6px; }
+.topo h1 { color:#1E293B; margin:0 0 4px; font-size:22px; font-weight:600; }
+.subtitulo { color:#46566A; margin:0; font-size:14px; }
+.voltar { display:inline-block; background:#FFFFFF; color:#17365D; padding:9px 13px; border:1px solid #DCE3EC; border-radius:6px; font-size:13px; font-weight:600; text-decoration:none; }
+.voltar:hover { background:#EAF0F7; }
+.card { background:#FFFFFF; border:1px solid #DCE3EC; border-radius:12px; padding:24px; box-shadow:0 4px 14px rgba(23,54,93,0.05); }
+.titulo-secao { background:#E8EEF5; border:none; border-radius:5px; padding:12px 15px; margin-bottom:18px; }
+.titulo-secao h2 { color:#1E3A5F; margin:0 0 4px; font-size:19px; }
+.titulo-secao p,.ajuda { color:#718096; margin:0; font-size:13px; }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; }
+.campo { display:flex; flex-direction:column; gap:7px; }
+.campo-completo { grid-column:1 / -1; }
+label { color:#34465B; font-size:13px; font-weight:bold; }
+input,select { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-radius:6px; background:#FFFFFF; font:13px Arial,sans-serif; color:#263445; }
+.checks { display:flex; flex-wrap:wrap; gap:18px; }
+.checks label { display:flex; align-items:center; gap:7px; }
+.checks input { width:auto; }
+.acoes { display:flex; align-items:center; gap:10px; margin-top:20px; padding-top:18px; border-top:1px solid #DCE3EC; }
+.salvar { background:#17365D; color:#FFFFFF; border:0; border-radius:6px; padding:10px 16px; font-size:13px; font-weight:600; cursor:pointer; }
+.salvar:hover { background:#245184; }
+.cancelar { display:inline-block; background:#FFFFFF; color:#17365D; padding:9px 13px; border:1px solid #DCE3EC; border-radius:6px; font-size:13px; font-weight:600; text-decoration:none; }
+@media (max-width:650px) { .form-grid { grid-template-columns:1fr; } .campo-completo { grid-column:auto; } .card { padding:18px; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="container">
+    <div class="topo">
+        <div>
+            <h1>Editar colaborador</h1>
+            <p class="subtitulo">Atualize os dados cadastrais, a remuneração e as comissões.</p>
+        </div>
+        <a class="voltar" href="{{ url_for('recursos_humanos', secao='colaboradores') }}">Voltar aos colaboradores</a>
+    </div>
+
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>{{ colaborador['nome'] }}</h2>
+            <p>Altere as informações necessárias e salve as mudanças.</p>
+        </div>
+
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-grid">
+                <div class="campo">
+                    <label for="nome">Nome do colaborador *</label>
+                    <input id="nome" name="nome" value="{{ colaborador['nome'] }}" required>
+                </div>
+                <div class="campo">
+                    <label for="documento">CPF</label>
+                    <input id="documento" name="documento" value="{{ colaborador['documento'] or '' }}">
+                </div>
+                <div class="campo">
+                    <label for="cargo">Cargo *</label>
+                    <input id="cargo" name="cargo" value="{{ colaborador['cargo'] }}" required>
+                </div>
+                <div class="campo">
+                    <label for="data_admissao">Data de admissão</label>
+                    <input id="data_admissao" name="data_admissao" type="date" value="{{ colaborador['data_admissao'] or '' }}">
+                </div>
+                <div class="campo">
+                    <label for="telefone">Telefone</label>
+                    <input id="telefone" name="telefone" type="tel" value="{{ colaborador['telefone'] or '' }}">
+                </div>
+                <div class="campo">
+                    <label for="tipo_contratacao">Tipo de contratação *</label>
+                    <select id="tipo_contratacao" name="tipo_contratacao" required>
+                        <option value="CLT" {% if colaborador['tipo_contratacao'] == 'CLT' %}selected{% endif %}>CLT</option>
+                        <option value="PJ" {% if colaborador['tipo_contratacao'] == 'PJ' %}selected{% endif %}>PJ</option>
+                    </select>
+                </div>
+                <div class="campo">
+                    <label for="remuneracao_mensal">Remuneração mensal (R$) *</label>
+                    <input id="remuneracao_mensal" name="remuneracao_mensal" type="number" min="0" step="0.01"
+                           value="{{ '%.2f'|format(colaborador['remuneracao_mensal']) if colaborador['remuneracao_mensal'] is not none else '' }}" required>
+                    <small class="ajuda">CLT: salário bruto. PJ: valor mensal contratado.</small>
+                </div>
+                <div class="campo">
+                    <label for="situacao">Situação</label>
+                    <select id="situacao" name="situacao" required>
+                        <option value="Ativo" {% if colaborador['situacao'] == 'Ativo' %}selected{% endif %}>Ativo</option>
+                        <option value="Inativo" {% if colaborador['situacao'] != 'Ativo' %}selected{% endif %}>Inativo</option>
+                    </select>
+                </div>
+                <div class="campo campo-completo">
+                    <label>Comissões</label>
+                    <div class="checks">
+                        <label><input type="checkbox" name="comissionado" value="1" {% if colaborador['comissionado'] %}checked{% endif %}>Recebe comissão de vendas</label>
+                        <label><input type="checkbox" name="comissionado_locacao" value="1" {% if colaborador['comissionado_locacao'] %}checked{% endif %}>Recebe comissão de locações</label>
+                    </div>
+                </div>
+            </div>
+            <div class="acoes">
+                <button class="salvar" type="submit">Salvar alterações</button>
+                <a class="cancelar" href="{{ url_for('recursos_humanos', secao='colaboradores') }}">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

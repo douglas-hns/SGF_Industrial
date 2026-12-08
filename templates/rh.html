@@ -1,0 +1,563 @@
+{% extends "base.html" %}
+{% block titulo %}Recursos Humanos - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+.container { width:100%; margin:0; }
+.topo { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px; background:#C5D5E8; padding:14px 18px; border:none; border-radius:6px; }
+.topo h1 { color:#1E293B; margin:0 0 4px; font-size:22px; font-weight:600; }
+.subtitulo { color:#46566A; margin:0; font-size:14px; }
+.card { background:#FFFFFF; border:1px solid #DCE3EC; border-radius:12px; padding:24px; margin-bottom:22px; box-shadow:0 4px 14px rgba(23,54,93,0.05); }
+.titulo-secao { background:#E8EEF5; border:none; border-radius:5px; padding:12px 15px; margin-bottom:18px; }
+.titulo-secao h2 { color:#1E3A5F; margin:0 0 4px; font-size:19px; font-weight:700; }
+.titulo-secao p { color:#718096; margin:0; font-size:13px; }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; }
+.campo label { display:block; color:#34465B; font-size:13px; font-weight:bold; margin-bottom:7px; }
+.campo input,.campo select,.campo textarea { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-radius:6px; background:#FFFFFF; font:13px Arial,sans-serif; color:#263445; }
+.campo textarea { min-height:76px; resize:vertical; }
+.campo-completo,.campo-checkbox { grid-column:1 / -1; }
+.campo-checkbox label { display:flex; align-items:center; gap:8px; }
+.campo-checkbox input { width:auto; }
+.acoes { grid-column:1 / -1; display:flex; justify-content:flex-start; }
+button { background:#17365D; color:#FFFFFF; border:0; padding:10px 16px; border-radius:6px; font-size:13px; font-weight:600; cursor:pointer; }
+button:hover { background:#245184; }
+.tabela-container { overflow-x:auto; border-radius:8px; }
+table { width:100%; min-width:760px; border-collapse:collapse; background:#FFFFFF; }
+th { background:#DCE7F3; color:#17365D; padding:11px 12px; text-align:left; border:1px solid #B8CADD; font-size:13px; }
+td { padding:11px 12px; color:#334155; border:1px solid #D5DFEA; font-size:13px; }
+tbody tr:nth-child(even) { background:#F4F7FB; }
+.badge { display:inline-block; padding:6px 10px; border-radius:16px; background:#E5F5EC; color:#237747; font-size:12px; font-weight:bold; }
+.rh-opcoes { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:18px; }
+.rh-opcao { display:block; padding:22px; background:#FFFFFF; border:1px solid #DCE3EC; border-left:4px solid #2474B8; border-radius:10px; color:#17365D; text-decoration:none; box-shadow:0 4px 14px rgba(23,54,93,0.05); }
+.rh-opcao:hover { background:#F7FAFD; border-color:#B8CADD; }
+.rh-opcao h2 { margin:0 0 7px; color:#17365D; font-size:18px; }
+.rh-opcao p { margin:0; color:#64748B; font-size:13px; line-height:1.5; }
+@media (max-width:650px) { .form-grid { grid-template-columns:1fr; } .campo-completo,.acoes { grid-column:auto; } .card { padding:18px; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="container">
+    <div class="topo">
+        <div>
+            <h1>{% if secao == 'colaboradores' %}Colaboradores{% elif secao == 'ponto_beneficios' %}Ponto e benefícios{% elif secao == 'comissoes' %}Comissões{% else %}Recursos Humanos{% endif %}</h1>
+            <p class="subtitulo">{% if secao == 'colaboradores' %}Cadastre, consulte e atualize os dados dos colaboradores.{% elif secao == 'ponto_beneficios' %}Organize os resumos mensais de ponto e os benefícios individuais.{% elif secao == 'comissoes' %}Configure, confira e lance os pagamentos das comissões.{% else %}Escolha uma área para continuar no módulo de Recursos Humanos.{% endif %}</p>
+        </div>
+    </div>
+
+    {% if secao == 'inicio' %}
+    <div class="rh-opcoes">
+        <a class="rh-opcao" href="{{ url_for('recursos_humanos', secao='colaboradores') }}">
+            <h2>Colaboradores</h2>
+            <p>Cadastre pessoas, atualize informações e consulte remuneração e comissões individuais.</p>
+        </a>
+        <a class="rh-opcao" href="{{ url_for('recursos_humanos', secao='ponto_beneficios') }}">
+            <h2>Ponto e benefícios</h2>
+            <p>Registre ponto, vale-transporte e vale-alimentação por colaborador.</p>
+        </a>
+        <a class="rh-opcao" href="{{ url_for('recursos_humanos', secao='comissoes') }}">
+            <h2>Comissões</h2>
+            <p>Defina percentuais, confira valores e gere pagamentos de vendas e locações.</p>
+        </a>
+    </div>
+    {% endif %}
+
+    {% if secao == 'comissoes' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Regras de comissão</h2>
+            <p>Vendas e locações têm regras e percentuais separados. O modelo de vendas pode ser trocado sem alterar comissões já registradas.</p>
+        </div>
+        <form method="POST" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="acao" value="percentual_comissao">
+            <div class="campo">
+                <label for="base_comissao">Base da comissão de vendas</label>
+                <select id="base_comissao" name="base_comissao" required>
+                    <option value="empresa" {% if base_comissao == 'empresa' %}selected{% endif %}>Total de vendas da empresa para cada vendedor comissionado</option>
+                    <option value="individual" {% if base_comissao == 'individual' %}selected{% endif %}>Somente vendas atribuídas ao vendedor</option>
+                </select>
+            </div>
+            <div class="campo">
+                <label for="percentual_comissao">Percentual de comissão de vendas (%)</label>
+                <input id="percentual_comissao" name="percentual_comissao" type="number"
+                       min="0" max="100" step="0.01"
+                       value="{{ percentual_comissao if percentual_comissao is not none else '' }}"
+                       required>
+            </div>
+            <div class="campo">
+                <label for="percentual_comissao_locacao">Percentual de comissão de locações (%)</label>
+                <input id="percentual_comissao_locacao" name="percentual_comissao_locacao" type="number"
+                       min="0" max="100" step="0.01"
+                       value="{{ percentual_comissao_locacao if percentual_comissao_locacao is not none else '' }}">
+                <small>Aplicado ao valor total de cada locação do mês para cada colaborador habilitado em locações.</small>
+            </div>
+            <div class="acoes">
+                <button type="submit">Salvar regras de comissão</button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    {% if secao == 'colaboradores' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Cadastrar colaborador</h2>
+            <p>Informe os dados básicos do cadastro.</p>
+        </div>
+        <form method="POST" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="acao" value="colaborador">
+            <div class="campo">
+                <label for="nome">Nome do colaborador</label>
+                <input id="nome" name="nome" type="text" required>
+            </div>
+            <div class="campo">
+                <label for="documento">CPF</label>
+                <input id="documento" name="documento" type="text">
+            </div>
+            <div class="campo">
+                <label for="cargo">Cargo</label>
+                <input id="cargo" name="cargo" type="text" required>
+            </div>
+            <div class="campo">
+                <label for="data_admissao">Data de admissão</label>
+                <input id="data_admissao" name="data_admissao" type="date">
+            </div>
+            <div class="campo">
+                <label for="telefone">Telefone</label>
+                <input id="telefone" name="telefone" type="tel">
+            </div>
+            <div class="campo">
+                <label for="tipo_contratacao">Tipo de contratação</label>
+                <select id="tipo_contratacao" name="tipo_contratacao" required>
+                    <option value="">Selecione</option>
+                    <option value="CLT">CLT</option>
+                    <option value="PJ">PJ</option>
+                </select>
+            </div>
+            <div class="campo">
+                <label for="remuneracao_mensal">Remuneração mensal (R$)</label>
+                <input id="remuneracao_mensal" name="remuneracao_mensal" type="number"
+                       min="0" step="0.01" placeholder="0,00" required>
+                <small>Para CLT, informe o salário bruto; para PJ, o valor mensal contratado.</small>
+            </div>
+            <div class="campo campo-checkbox">
+                <label for="comissionado">
+                    <input id="comissionado" name="comissionado" type="checkbox" value="1">
+                    Recebe comissão de vendas
+                </label>
+            </div>
+            <div class="campo campo-checkbox">
+                <label for="comissionado_locacao">
+                    <input id="comissionado_locacao" name="comissionado_locacao" type="checkbox" value="1">
+                    Recebe comissão de locações
+                </label>
+            </div>
+            <div class="acoes">
+                <button type="submit">Salvar colaborador</button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    {% if secao == 'ponto_beneficios' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Resumo mensal do ponto</h2>
+            <p>Registre os totais do ponto para enviar à contabilidade. Os valores não são calculados pelo SGF.</p>
+        </div>
+        {% if colaboradores_ativos %}
+        <form method="POST" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="acao" value="ponto">
+            <div class="campo">
+                <label for="colaborador_id">Colaborador</label>
+                <select id="colaborador_id" name="colaborador_id" required>
+                    <option value="">Selecione o colaborador</option>
+                    {% for colaborador in colaboradores_ativos %}
+                    <option value="{{ colaborador['id'] }}">{{ colaborador['nome'] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="campo">
+                <label for="competencia">Mês de referência</label>
+                <input id="competencia" name="competencia" type="month" value="{{ mes_atual }}" required>
+            </div>
+            <div class="campo">
+                <label for="horas_normais">Horas normais</label>
+                <input id="horas_normais" name="horas_normais" type="number" step="0.25" min="0" value="0" required>
+            </div>
+            <div class="campo">
+                <label for="horas_extras">Horas extras</label>
+                <input id="horas_extras" name="horas_extras" type="number" step="0.25" min="0" value="0" required>
+            </div>
+            <div class="campo">
+                <label for="faltas_horas">Faltas (horas)</label>
+                <input id="faltas_horas" name="faltas_horas" type="number" step="0.25" min="0" value="0" required>
+            </div>
+            <div class="campo">
+                <label for="atrasos_minutos">Atrasos (minutos)</label>
+                <input id="atrasos_minutos" name="atrasos_minutos" type="number" min="0" value="0" required>
+            </div>
+            <div class="campo campo-completo">
+                <label for="observacoes">Observações</label>
+                <textarea id="observacoes" name="observacoes"></textarea>
+            </div>
+            <div class="acoes">
+                <button type="submit">Salvar resumo do ponto</button>
+            </div>
+        </form>
+        {% else %}
+        <p>Não há colaboradores ativos para registrar o resumo do ponto.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% if secao == 'colaboradores' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Colaboradores cadastrados</h2>
+            <p>Acompanhe os cadastros ativos e inativos.</p>
+        </div>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr><th>Nome</th><th>CPF</th><th>Cargo</th><th>Admissão</th><th>Telefone</th><th>Contratação</th><th>Remuneração mensal</th><th>Comissões</th><th>Situação</th><th>Ações</th></tr>
+                </thead>
+                <tbody>
+                    {% for colaborador in colaboradores %}
+                    <tr>
+                        <td>{{ colaborador['nome'] }}</td>
+                        <td>{{ colaborador['documento'] or 'Não informado' }}</td>
+                        <td>{{ colaborador['cargo'] }}</td>
+                        <td>{{ colaborador['data_admissao']|data_br if colaborador['data_admissao'] else 'Não informada' }}</td>
+                        <td>{{ colaborador['telefone'] or 'Não informado' }}</td>
+                        <td>{{ colaborador['tipo_contratacao'] or 'Não informado' }}</td>
+                        <td>{{ colaborador['remuneracao_mensal']|moeda_br if colaborador['remuneracao_mensal'] is not none else 'Não informada' }}</td>
+                        <td>
+                            <form method="POST" style="min-width:250px;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="acao" value="comissoes_colaborador">
+                                <input type="hidden" name="colaborador_id" value="{{ colaborador['id'] }}">
+                                <div style="display:flex;align-items:center;gap:10px;white-space:nowrap;">
+                                    <label style="display:flex;align-items:center;gap:4px;font-size:12px;">
+                                        <input type="checkbox" name="comissionado" value="1" {% if colaborador['comissionado'] %}checked{% endif %}>
+                                        Vendas
+                                    </label>
+                                    <label style="display:flex;align-items:center;gap:4px;font-size:12px;">
+                                        <input type="checkbox" name="comissionado_locacao" value="1" {% if colaborador['comissionado_locacao'] %}checked{% endif %}>
+                                        Locações
+                                    </label>
+                                    <button type="submit" style="padding:6px 9px;font-size:11px;">Salvar</button>
+                                </div>
+                            </form>
+                        </td>
+                        <td><span class="badge">{{ colaborador['situacao'] }}</span></td>
+                        <td style="min-width:190px;">
+                            <div style="display:flex;align-items:center;gap:7px;white-space:nowrap;">
+                            <a href="{{ url_for('editar_colaborador', id=colaborador['id']) }}" style="display:inline-block;padding:7px 10px;background:#E8F0F8;color:#17365D;border-radius:6px;font-weight:600;text-decoration:none;">Editar</a>
+                            {% if colaborador['situacao'] == 'Ativo' %}
+                            <form method="POST" style="margin:0;" onsubmit="return confirm('Deseja inativar este colaborador? O histórico será preservado.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="acao" value="situacao_colaborador">
+                                <input type="hidden" name="colaborador_id" value="{{ colaborador['id'] }}">
+                                <input type="hidden" name="situacao" value="Inativo">
+                                <button type="submit" style="padding:7px 10px;background:#FDECEC;color:#A61B1B;border:1px solid #F5C2C2;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">Inativar</button>
+                            </form>
+                            {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="10" style="text-align:center;">Nenhum colaborador cadastrado.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if secao == 'ponto_beneficios' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Vale-transporte e vale-alimentação</h2>
+            <p>Informe os valores mensais por colaborador. No vale-transporte, some os meios usados (por exemplo, trem + ônibus). Ao salvar novamente o mesmo mês, os valores serão atualizados.</p>
+        </div>
+        {% if colaboradores_ativos %}
+        <form method="POST" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="acao" value="beneficios">
+            <div class="campo">
+                <label for="colaborador_beneficios">Colaborador</label>
+                <select id="colaborador_beneficios" name="colaborador_id" required>
+                    <option value="">Selecione o colaborador</option>
+                    {% for colaborador in colaboradores_ativos %}
+                    <option value="{{ colaborador['id'] }}">{{ colaborador['nome'] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="campo">
+                <label for="competencia_beneficios">Mês de referência</label>
+                <input id="competencia_beneficios" name="competencia" type="month" value="{{ mes_beneficios }}" required>
+            </div>
+            <div class="campo">
+                <label for="vale_transporte">Vale-transporte total (trem + ônibus) (R$)</label>
+                <input id="vale_transporte" name="vale_transporte" type="number" min="0" step="0.01" value="0" required>
+            </div>
+            <div class="campo">
+                <label for="vale_alimentacao">Vale-alimentação (R$)</label>
+                <input id="vale_alimentacao" name="vale_alimentacao" type="number" min="0" step="0.01" value="0" required>
+            </div>
+            <div class="campo campo-completo">
+                <label for="observacoes_beneficios">Observações</label>
+                <textarea id="observacoes_beneficios" name="observacoes_beneficios"></textarea>
+            </div>
+            <div class="acoes">
+                <button type="submit">Salvar benefícios do mês</button>
+            </div>
+        </form>
+        {% else %}
+        <p>Não há colaboradores ativos para registrar benefícios.</p>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Benefícios registrados</h2>
+            <p>Valores lançados para {{ mes_beneficios|mes_br }}. Total de vale-transporte: {{ totais_beneficios['vale_transporte']|moeda_br }}; vale-alimentação: {{ totais_beneficios['vale_alimentacao']|moeda_br }}.</p>
+        </div>
+        <form method="GET" class="form-grid" style="margin-bottom:18px;">
+            <input type="hidden" name="secao" value="ponto_beneficios">
+            <div class="campo">
+                <label for="mes_beneficios">Consultar mês</label>
+                <input id="mes_beneficios" name="mes_beneficios" type="month" value="{{ mes_beneficios }}" required>
+            </div>
+            <div class="acoes">
+                <button type="submit">Consultar benefícios</button>
+            </div>
+        </form>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr><th>Colaborador</th><th>Vale-transporte</th><th>Situação VT</th><th>Vale-alimentação</th><th>Situação VA</th><th>Observações</th></tr>
+                </thead>
+                <tbody>
+                    {% for beneficio in beneficios %}
+                    <tr>
+                        <td>{{ beneficio['colaborador_nome'] }}</td>
+                        <td>{{ beneficio['vale_transporte']|moeda_br }}</td>
+                        <td>
+                            {% if beneficio['conta_transporte_id'] %}
+                                Conta #{{ beneficio['conta_transporte_id'] }} ({{ beneficio['situacao_transporte'] }})
+                            {% elif 'Vale-transporte' in tipos_lancados_legados %}
+                                Lançado em lote anterior
+                            {% elif beneficio['vale_transporte'] > 0 %}
+                                Pendente
+                            {% else %}—{% endif %}
+                        </td>
+                        <td>{{ beneficio['vale_alimentacao']|moeda_br }}</td>
+                        <td>
+                            {% if beneficio['conta_alimentacao_id'] %}
+                                Conta #{{ beneficio['conta_alimentacao_id'] }} ({{ beneficio['situacao_alimentacao'] }})
+                            {% elif 'Vale-alimentação' in tipos_lancados_legados %}
+                                Lançado em lote anterior
+                            {% elif beneficio['vale_alimentacao'] > 0 %}
+                                Pendente
+                            {% else %}—{% endif %}
+                        </td>
+                        <td>{{ beneficio['observacoes'] or '—' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" style="text-align:center;">Nenhum benefício registrado neste mês.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if lancamentos_legados %}
+        <p style="margin-top:16px;color:#8A4B08;font-size:13px;">
+            Existem lançamentos consolidados deste mês no formato anterior. Eles continuam preservados em Contas a Pagar.
+        </p>
+        {% endif %}
+
+        {% if totais_beneficios_pendentes['vale_transporte'] > 0 or totais_beneficios_pendentes['vale_alimentacao'] > 0 %}
+        <div style="margin-top:20px;">
+            <div class="titulo-secao">
+                <h2>Lançar pagamentos individuais em Contas a Pagar</h2>
+                <p>Será criada uma conta para cada colaborador e benefício pendente. O colaborador aparecerá como favorecido e cada valor poderá ser baixado individualmente.</p>
+            </div>
+            <form method="POST" class="form-grid">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="acao" value="lancar_beneficios">
+                <input type="hidden" name="competencia" value="{{ mes_beneficios }}">
+                {% if totais_beneficios_pendentes['vale_transporte'] > 0 %}
+                <div class="campo">
+                    <label for="vencimento_transporte">Vencimento do vale-transporte</label>
+                    <input id="vencimento_transporte" name="vencimento_transporte" type="date" required>
+                    <small style="color:#718096;">Esta data será usada nas contas de todos os colaboradores pendentes deste benefício.</small>
+                </div>
+                {% endif %}
+                {% if totais_beneficios_pendentes['vale_alimentacao'] > 0 %}
+                <div class="campo">
+                    <label for="vencimento_alimentacao">Vencimento do vale-alimentação</label>
+                    <input id="vencimento_alimentacao" name="vencimento_alimentacao" type="date" required>
+                    <small style="color:#718096;">Esta data será usada nas contas de todos os colaboradores pendentes deste benefício.</small>
+                </div>
+                {% endif %}
+                <div class="acoes">
+                    <button type="submit">Gerar despesas do mês</button>
+                </div>
+            </form>
+        </div>
+        {% elif beneficios %}
+        <p style="margin-top:18px;color:#46566A;font-size:13px;">
+            Todos os benefícios deste mês já foram lançados ou não têm valores pendentes.
+        </p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% if secao == 'comissoes' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Conferência e pagamento de comissões</h2>
+            <p>Confira cada regra separadamente por colaborador e competência. Após aprovar, gere uma conta a pagar individual.</p>
+        </div>
+
+        <h3 style="color:#1E3A5F;">Comissões aguardando conferência</h3>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr><th>Competência</th><th>Origem da comissão</th><th>Colaborador</th><th>Vendas/locações</th><th>Total</th><th>Ação</th></tr>
+                </thead>
+                <tbody>
+                    {% for grupo in comissoes_pendentes %}
+                    <tr>
+                        <td>{{ grupo['competencia']|mes_br }}</td>
+                        <td>{{ grupo['origem_label'] }}</td>
+                        <td>{{ grupo['colaborador_nome'] }}</td>
+                        <td>{{ grupo['quantidade_operacoes'] }}</td>
+                        <td>{{ grupo['valor_total']|moeda_br }}</td>
+                        <td>
+                            <form method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="acao" value="aprovar_comissoes">
+                                <input type="hidden" name="colaborador_id" value="{{ grupo['colaborador_id'] }}">
+                                <input type="hidden" name="competencia" value="{{ grupo['competencia'] }}">
+                                <input type="hidden" name="origem_comissao" value="{{ grupo['origem_comissao'] }}">
+                                <button type="submit">Aprovar total</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" style="text-align:center;">Nenhuma comissão aguardando conferência.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h3 style="color:#1E3A5F;margin-top:24px;">Comissões aprovadas e pagamentos</h3>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr><th>Competência</th><th>Origem da comissão</th><th>Colaborador</th><th>Vendas/locações</th><th>Total aprovado</th><th>Situação</th><th>Pagamento</th></tr>
+                </thead>
+                <tbody>
+                    {% for fechamento in fechamentos_comissoes %}
+                    <tr>
+                        <td>{{ fechamento['competencia']|mes_br }}</td>
+                        <td>
+                            {% if fechamento['origem_comissao'] == 'vendas_empresa' %}Vendas da empresa
+                            {% elif fechamento['origem_comissao'] == 'vendas_individual' %}Vendas individuais
+                            {% else %}Locações da empresa{% endif %}
+                        </td>
+                        <td>{{ fechamento['colaborador_nome'] }}</td>
+                        <td>{{ fechamento['quantidade_vendas'] }}</td>
+                        <td>{{ fechamento['valor']|moeda_br }}</td>
+                        <td>{{ fechamento['situacao'] }}</td>
+                        <td>
+                            {% if fechamento['situacao'] == 'Conferida' %}
+                            <form method="POST" style="min-width:170px;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="acao" value="lancar_comissao">
+                                <input type="hidden" name="fechamento_id" value="{{ fechamento['id'] }}">
+                                <label for="vencimento_comissao_{{ fechamento['id'] }}">Vencimento</label>
+                                <input id="vencimento_comissao_{{ fechamento['id'] }}" type="date" name="data_vencimento" required style="width:100%;padding:7px;margin:5px 0;">
+                                <button type="submit">Lançar pagamento</button>
+                            </form>
+                            {% else %}
+                            Conta #{{ fechamento['conta_pagar_id'] }} ({{ fechamento['situacao_conta'] }})
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" style="text-align:center;">Nenhuma comissão aprovada.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if secao == 'comissoes' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Comissões registradas</h2>
+            <p>Detalhamento das comissões de vendas e locações.</p>
+        </div>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr><th>Competência</th><th>Origem</th><th>Venda/locação</th><th>Colaborador</th><th>Percentual</th><th>Comissão</th><th>Situação</th></tr>
+                </thead>
+                <tbody>
+                    {% for comissao in comissoes %}
+                    <tr>
+                        <td>{{ comissao['competencia']|mes_br }}</td>
+                        <td>{{ comissao['origem_label'] }}</td>
+                        <td>#{{ comissao['referencia_id'] }}</td>
+                        <td>{{ comissao['colaborador_nome'] }}</td>
+                        <td>{{ comissao['percentual']|numero_br }}%</td>
+                        <td>{{ comissao['valor']|moeda_br }}</td>
+                        <td>{{ comissao['situacao'] }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" style="text-align:center;">Nenhuma comissão registrada.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if secao == 'ponto_beneficios' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Histórico de ponto</h2>
+            <p>Últimos resumos mensais registrados.</p>
+        </div>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr><th>Competência</th><th>Colaborador</th><th>Horas normais</th><th>Horas extras</th><th>Faltas</th><th>Atrasos</th><th>Observações</th></tr>
+                </thead>
+                <tbody>
+                    {% for registro in registros_ponto %}
+                    <tr>
+                        <td>{{ registro['competencia']|mes_br }}</td>
+                        <td>{{ registro['colaborador_nome'] }}</td>
+                        <td>{{ registro['horas_normais']|numero_br }}</td>
+                        <td>{{ registro['horas_extras']|numero_br }}</td>
+                        <td>{{ registro['faltas_horas']|numero_br }}</td>
+                        <td>{{ registro['atrasos_minutos'] }} min</td>
+                        <td>{{ registro['observacoes'] or '—' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" style="text-align:center;">Nenhum resumo de ponto registrado.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

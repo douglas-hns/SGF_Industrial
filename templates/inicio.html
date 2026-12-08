@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+{% block titulo %}Visão geral - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+
+.container { width:100%; margin:0; }
+.header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px; padding:14px 18px; background:#C5D5E8; border:none; border-radius:6px; box-shadow:none; }
+.header h1 { color:#1E293B; font-size:22px; font-weight:600; margin:0 0 4px; }
+.header p { color:#46566A; font-size:14px; margin:0; }
+.header strong { background:#E5EDF7; color:#17365D; padding:7px 14px; border-radius:20px; font-size:12px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:18px; margin-bottom:22px; }
+.card,.panel { background:#FFFFFF; padding:20px; border:1px solid #DCE3EC; border-radius:12px; box-shadow:0 4px 14px rgba(23,54,93,0.05); }
+.card p { color:#718096; margin:0 0 8px; font-size:13px; }
+.card h2 { color:#17365D; font-size:22px; margin:0; }
+.card--resultado { border-left:4px solid #4F46E5; }
+.card--recebido { border-left:4px solid #16A34A; }
+.card--pago { border-left:4px solid #DC2626; }
+.card--a-receber { border-left:4px solid #2563EB; }
+.card--a-pagar { border-left:4px solid #EA580C; }
+.card--resultado h2 { color:#4F46E5; }
+.card--recebido h2 { color:#15803D; }
+.card--pago h2 { color:#B91C1C; }
+.card--a-receber h2 { color:#1D4ED8; }
+.card--a-pagar h2 { color:#C2410C; }
+.panel { margin-bottom:20px; }
+.panel h2 { color:#1E3A5F; font-size:19px; margin:0 0 16px; }
+.titulo-secao { background:#E8EEF5; border:none; border-radius:5px; padding:12px 15px; margin-bottom:18px; }
+.titulo-secao h2 { color:#1E3A5F; margin:0; font-size:19px; font-weight:700; }
+.botao { display:inline-block; margin-top:16px; background:#17365D; color:#FFFFFF; padding:10px 16px; border-radius:6px; text-decoration:none; font-size:13px; font-weight:600; border:none; cursor:pointer; }
+.botao:hover { background:#245184; }
+.tabela-estoque th,.tabela-estoque td { border:1px solid #D5DFEA; color:#334155; font-size:13px; }
+.tabela-estoque th { background:#DCE7F3; color:#17365D; }
+@media (max-width:650px) { .cards { grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); } .panel { padding:18px; } }
+
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="container">
+<header class="header">
+                    <div>
+                        <h1>Visão geral</h1>
+                        <p>Bem-vindo ao SGF Industrial</p>
+                    </div>
+
+                    <strong>{{ session.get("nome", "") }}</strong>
+                </header>
+<section class="cards">
+
+    <div class="card card--resultado">
+        <p>Resultado do mês</p>
+        <h2>{{ saldo_caixa|moeda_br }}</h2>
+    </div>
+
+    <div class="card card--recebido">
+        <p>Total recebido no mês</p>
+        <h2>{{ total_recebido|moeda_br }}</h2>
+    </div>
+
+    <div class="card card--pago">
+        <p>Total pago no mês</p>
+        <h2>{{ total_pago|moeda_br }}</h2>
+    </div>
+
+    <div class="card card--a-receber">
+        <p>Total a receber</p>
+        <h2>{{ total_a_receber|moeda_br }}</h2>
+    </div>
+
+    <div class="card card--a-pagar">
+        <p>Total a pagar</p>
+        <h2>{{ total_a_pagar|moeda_br }}</h2>
+    </div>
+
+</section>
+
+{% include "_dashboard_vendas.html" %}
+
+<!-- Área dos gráficos financeiros -->
+<div style="
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+    gap:20px;
+    align-items:start;
+">
+
+<section class="panel">
+
+    <div class="titulo-secao"><h2>Entradas x Saídas — Últimos 6 meses</h2></div>
+    {% if maior_movimento == 0 %}
+    <p style="background: #F1F5F9; padding: 18px; border-radius: 8px; color: #64748B; text-align: center;">
+        Sem movimentações financeiras neste período.
+    </p>
+{% endif %}
+
+   
+{% for item in meses_financeiros %}
+
+<div style="
+    display:grid;
+    grid-template-columns:55px minmax(0,1fr) minmax(0,1fr);
+    gap:12px;
+    align-items:center;
+    padding:12px 0;
+    border-bottom:1px solid #EDF0F4;
+">
+
+    <strong style="color:#17365D; font-size:13px;">
+        {{ item.mes }}
+    </strong>
+
+    <!-- Entradas -->
+    <div style="min-width:0;">
+
+        <div style="
+            color:#64748B;
+            font-size:12px;
+            margin-bottom:7px;
+        ">
+            Entradas: {{ item.entradas|moeda_br }}
+        </div>
+
+        <div style="
+            background:#E5EAF0;
+            height:9px;
+            border-radius:10px;
+            overflow:hidden;
+        ">
+            <div style="
+                background:#16A36A;
+                height:100%;
+                width:{{ (item.entradas / maior_movimento * 100) if maior_movimento > 0 else 0 }}%;
+                border-radius:10px;
+            "></div>
+        </div>
+
+    </div>
+
+    <!-- Saídas -->
+    <div style="min-width:0;">
+
+        <div style="
+            color:#64748B;
+            font-size:12px;
+            margin-bottom:7px;
+        ">
+            Saídas: {{ item.saidas|moeda_br }}
+        </div>
+
+        <div style="
+            background:#E5EAF0;
+            height:9px;
+            border-radius:10px;
+            overflow:hidden;
+        ">
+            <div style="
+                background:#D9534F;
+                height:100%;
+                width:{{ (item.saidas / maior_movimento * 100) if maior_movimento > 0 else 0 }}%;
+                border-radius:10px;
+            "></div>
+        </div>
+
+    </div>
+
+</div>
+
+{% endfor %}
+
+
+</section>
+<section class="panel">
+
+    <div class="titulo-secao"><h2>Evolução do Resultado Financeiro</h2></div>
+
+    {% if maior_resultado == 0 %}
+
+        <p style="background: #F1F5F9; padding: 18px; border-radius: 8px; color: #64748B; text-align: center;">
+            Ainda não existem resultados financeiros neste período.
+        </p>
+
+    {% else %}
+
+     
+
+{% for item in meses_financeiros %}
+
+<div style="
+    display:grid;
+    grid-template-columns:55px minmax(0,1fr);
+    gap:12px;
+    align-items:center;
+    padding:12px 0;
+    border-bottom:1px solid #EDF0F4;
+">
+
+    <strong style="color:#17365D; font-size:13px;">
+        {{ item.mes }}
+    </strong>
+
+    <div style="min-width:0;">
+
+        <div style="
+            font-size:12px;
+            font-weight:bold;
+            margin-bottom:7px;
+            color:{% if item.resultado >= 0 %}#16A36A{% else %}#D9534F{% endif %};
+        ">
+            Resultado: {{ item.resultado|moeda_br }}
+        </div>
+
+        <div style="
+            background:#E5EAF0;
+            height:9px;
+            border-radius:10px;
+            overflow:hidden;
+        ">
+            <div style="
+                background:{% if item.resultado >= 0 %}#16A36A{% else %}#D9534F{% endif %};
+                height:100%;
+                width:{{ (item.resultado|abs / maior_resultado * 100) if maior_resultado > 0 else 0 }}%;
+                border-radius:10px;
+            "></div>
+        </div>
+
+    </div>
+
+</div>
+
+{% endfor %}
+
+  
+    {% endif %}
+
+</section>
+</div> <!-- Fecha a área dos gráficos financeiros -->
+<section class="panel">
+
+    <div class="titulo-secao"><h2>Resumo financeiro do mês</h2></div>
+
+    <p>
+        Neste mês, sua empresa recebeu
+        <strong>{{ total_recebido|moeda_br }}</strong>
+        e realizou pagamentos de
+        <strong>{{ total_pago|moeda_br }}</strong>.
+    </p>
+
+    <p>
+        O resultado financeiro do mês foi de
+        <strong>{{ saldo_caixa|moeda_br }}</strong>.
+    </p>
+
+    <a class="botao" href="/contas-receber">
+        Consultar contas a receber
+    </a>
+
+</section>
+
+<section class="card">
+
+    <div style="display:flex; justify-content:space-between;
+                align-items:center; gap:15px; flex-wrap:wrap;">
+
+        <div>
+            <h2 style="margin:0; color:#17365D; font-size:23px;">
+                Controle de Estoque
+            </h2>
+
+            <p style="color:#718096; font-size:14px;
+                      margin:7px 0 0;">
+                Acompanhe os produtos que precisam de reposição.
+            </p>
+        </div>
+
+        {% if produtos_estoque_baixo %}
+            <span style="background:#FFF3D6; color:#946200;
+                         padding:8px 14px; border-radius:20px;
+                         font-size:13px; font-weight:bold;">
+                {{ produtos_estoque_baixo|length }} alerta(s)
+            </span>
+        {% else %}
+            <span style="background:#E6F4EA; color:#237A45;
+                         padding:8px 14px; border-radius:20px;
+                         font-size:13px; font-weight:bold;">
+                0 alertas
+            </span>
+        {% endif %}
+
+    </div>
+
+    {% if produtos_estoque_baixo %}
+
+        <div style="background:#FFF8E8;
+                    border:1px solid #F0D9A0;
+                    border-left:4px solid #E2A529;
+                    padding:18px;
+                    border-radius:8px;
+                    margin-top:20px;">
+
+            <strong style="color:#865B13; font-size:16px;">
+                Reposição necessária
+            </strong>
+
+            <p style="color:#795F33; margin:7px 0 0;">
+                Existem produtos com estoque baixo.
+                Verifique os itens abaixo.
+            </p>
+
+        </div>
+
+        <div style="overflow-x:auto; margin-top:18px;
+                    border:1px solid #D5DFEA; border-radius:8px;">
+
+            <table class="tabela-estoque" style="width:100%; border-collapse:collapse;">
+
+                <thead style="background:#DCE7F3; color:#17365D;">
+                    <tr>
+                        <th style="padding:14px; text-align:left;
+                                   border-bottom:1px solid #C5D3E2;">
+                            Produto
+                        </th>
+                        <th style="padding:14px; text-align:left;
+                                   border-bottom:1px solid #C5D3E2;">
+                            Código
+                        </th>
+                        <th style="padding:14px; text-align:center;
+                                   border-bottom:1px solid #C5D3E2;">
+                            Estoque atual
+                        </th>
+                        <th style="padding:14px; text-align:center;
+                                   border-bottom:1px solid #C5D3E2;">
+                            Estoque mínimo
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for produto in produtos_estoque_baixo %}
+                    <tr style="background:#FFFFFF;">
+                        <td style="padding:14px; border-bottom:1px solid #E2E8F0;">
+                            {{ produto['nome'] }}
+                        </td>
+                        <td style="padding:14px; border-bottom:1px solid #E2E8F0;">
+                            {{ produto['codigo'] }}
+                        </td>
+                        <td style="padding:14px; text-align:center;
+                                   color:#B45309; font-weight:bold;
+                                   border-bottom:1px solid #E2E8F0;">
+                            {{ produto['quantidade_estoque'] }}
+                        </td>
+                        <td style="padding:14px; text-align:center;
+                                   border-bottom:1px solid #E2E8F0;">
+                            {{ produto['estoque_minimo'] }}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+
+            </table>
+        </div>
+
+    {% else %}
+
+        <div style="display:flex; align-items:center; gap:15px;
+                    background:#F0F8F2;
+                    border:1px solid #D0E8D7;
+                    border-left:4px solid #2E8B57;
+                    border-radius:8px;
+                    padding:20px;
+                    margin-top:20px;">
+
+            <div>
+                <strong style="color:#237A45; font-size:16px;">
+                    Estoque em dia
+                </strong>
+
+                <p style="margin:5px 0 0;
+                          color:#52725B; font-size:14px;">
+                    Nenhum produto precisa de reposição no momento.
+                </p>
+            </div>
+
+        </div>
+
+    {% endif %}
+
+    <a class="botao" href="/produtos"
+       style="display:inline-block; margin-top:20px;">
+        Consultar produtos
+    </a>
+
+</section>
+</div>
+{% endblock %}

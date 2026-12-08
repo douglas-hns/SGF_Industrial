@@ -290,6 +290,8 @@ tbody tr:hover {
                                 <option>Energia elétrica</option>
                                 <option>Água</option>
                                 <option>Internet e telefone</option>
+                                <option>Benefícios</option>
+                                <option>Comissões</option>
                                 <option>Impostos</option>
                                 <option>Despesas operacionais</option>
                                 <option>Outros</option>
@@ -297,7 +299,7 @@ tbody tr:hover {
                         </div>
 
                         <div class="campo">
-                            <label>Fornecedor:</label>
+                            <label>Fornecedor/beneficiário:</label>
                             <input name="fornecedor">
                         </div>
 
@@ -339,7 +341,7 @@ tbody tr:hover {
                             <tr>
                                 <th>Descrição</th>
                                 <th>Categoria</th>
-                                <th>Fornecedor</th>
+                                <th>Fornecedor/beneficiário</th>
                                 <th>Valor</th>
                                 <th>Vencimento</th>
                                 <th>Situação</th>
@@ -353,8 +355,8 @@ tbody tr:hover {
                                 <td>{{ registro['descricao'] }}</td>
                                 <td>{{ registro['categoria'] or '-' }}</td>
                                 <td>{{ registro['fornecedor'] or '-' }}</td>
-                                <td>R$ {{ "%.2f"|format(registro['valor']) }}</td>
-                                <td>{{ registro['data_vencimento'] }}</td>
+                                <td>{{ registro['valor']|moeda_br }}</td>
+                                <td>{{ registro['data_vencimento']|data_br }}</td>
 
                                 <td>
                                     {% if registro['situacao'] == 'Pendente' %}
