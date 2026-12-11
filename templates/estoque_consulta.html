@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Consulta de Estoque - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+.estoque-container { width:100%; }
+.topo-estoque { background:#C5D5E8; padding:14px 18px; border-radius:6px; margin-bottom:18px; }
+.topo-estoque h1 { margin:0 0 4px; color:#1E293B; font-size:22px; font-weight:600; }
+.topo-estoque p { margin:0; color:#46566A; font-size:14px; }
+.card-estoque { background:#fff; border:1px solid #DCE3EC; border-radius:12px; padding:20px; box-shadow:0 4px 14px rgba(23,54,93,.05); }
+.tabela-container { overflow-x:auto; }
+.tabela-estoque { width:100%; min-width:620px; border-collapse:collapse; }
+.tabela-estoque th { background:#DCE7F3; color:#17365D; text-align:left; padding:12px; border:1px solid #B8CADD; }
+.tabela-estoque td { padding:12px; color:#334155; border:1px solid #D5DFEA; }
+.tabela-estoque tbody tr:nth-child(even) { background:#F4F7FB; }
+.estoque-baixo { color:#A61B1B; font-weight:bold; }
+.estoque-ok { color:#237747; font-weight:bold; }
+.aviso-estoque { color:#64748B; font-size:13px; margin:0 0 16px; }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="estoque-container">
+    <div class="topo-estoque">
+        <h1>Consulta de estoque</h1>
+        <p>Confira os produtos disponíveis antes de registrar uma venda.</p>
+    </div>
+    <div class="card-estoque">
+        <p class="aviso-estoque">Esta página é somente para consulta. A venda registrada atualiza o estoque automaticamente.</p>
+        <div class="tabela-container">
+            <table class="tabela-estoque">
+                <thead><tr><th>Código</th><th>Produto</th><th>Categoria</th><th>Quantidade disponível</th><th>Estoque mínimo</th></tr></thead>
+                <tbody>
+                    {% for produto in produtos %}
+                    <tr>
+                        <td>{{ produto['codigo'] or '—' }}</td>
+                        <td><strong>{{ produto['nome'] }}</strong>{% if produto['descricao'] %}<br><small>{{ produto['descricao'] }}</small>{% endif %}</td>
+                        <td>{{ produto['categoria'] or '—' }}</td>
+                        <td class="{% if produto['quantidade_estoque'] <= produto['estoque_minimo'] %}estoque-baixo{% else %}estoque-ok{% endif %}">{{ produto['quantidade_estoque'] }}</td>
+                        <td>{{ produto['estoque_minimo'] }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5" style="text-align:center;">Nenhum produto cadastrado.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

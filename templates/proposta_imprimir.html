@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block titulo %}Proposta {{ proposta['numero'] }} - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+    .pagina-documento { max-width:1000px; margin:0 auto; padding:24px; color:#243449; }
+    .barra-documento { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+    .barra-documento button, .barra-documento a, .barra-documento select { padding:9px 13px; border-radius:6px; border:1px solid #B8CADD; font-weight:bold; }
+    .barra-documento button { background:#17365D; color:#fff; cursor:pointer; }
+    .barra-documento a { color:#17365D; text-decoration:none; background:#E8EEF5; }
+    .documento-proposta { background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:38px; }
+    .documento-proposta header { display:flex; justify-content:space-between; gap:20px; border-bottom:3px solid #17365D; padding-bottom:18px; }
+    .documento-proposta h1 { margin:0 0 7px; color:#17365D; }
+    .documento-proposta h2 { margin:24px 0 10px; color:#17365D; font-size:17px; }
+    .dados-proposta { color:#52657B; font-size:13px; line-height:1.6; }
+    .tabela-itens-proposta { width:100%; border-collapse:collapse; margin-top:15px; }
+    .tabela-itens-proposta th { background:#DCE7F3; color:#17365D; text-align:left; }
+    .tabela-itens-proposta th, .tabela-itens-proposta td { padding:11px; border:1px solid #D5DFEA; }
+    .tabela-itens-proposta .numero { text-align:right; white-space:nowrap; }
+    .total-proposta { text-align:right; color:#17365D; font-size:20px; font-weight:bold; margin-top:18px; }
+    @media print {
+        body { background:#fff !important; }
+        .sidebar, .barra-documento { display:none !important; }
+        .main-content, main { margin:0 !important; padding:0 !important; }
+        .pagina-documento { max-width:none; margin:0; padding:0; }
+        .documento-proposta { border:0; border-radius:0; padding:15mm; }
+    }
+    @media(max-width:650px) { .documento-proposta { padding:20px; } .documento-proposta header { display:block; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="pagina-documento">
+    <div class="barra-documento">
+        <a href="{{ url_for('propostas') }}">Voltar às propostas</a>
+        <form method="post" action="{{ url_for('atualizar_situacao_proposta', id=proposta['id']) }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="situacao-proposta">Situação</label>
+            <select id="situacao-proposta" name="situacao">
+                {% for estado in ('Rascunho', 'Enviada', 'Aprovada', 'Recusada', 'Expirada') %}
+                <option value="{{ estado }}" {% if proposta['situacao'] == estado %}selected{% endif %}>{{ estado }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit">Salvar situação</button>
+        </form>
+        <button type="button" onclick="window.print()">Imprimir / salvar PDF</button>
+    </div>
+    <article class="documento-proposta">
+        <header>
+            <div>
+                <h1>Proposta comercial</h1>
+                <div class="dados-proposta">
+                    <strong>{{ empresa['nome'] if empresa else 'SGF Industrial' }}</strong><br>
+                    {% if empresa and empresa['cnpj'] %}CNPJ: {{ empresa['cnpj'] }}<br>{% endif %}
+                    {% if empresa and empresa['telefone'] %}Telefone: {{ empresa['telefone'] }}<br>{% endif %}
+                    {% if empresa and empresa['email'] %}{{ empresa['email'] }}{% endif %}
+                </div>
+            </div>
+            <div class="dados-proposta" style="text-align:right;">
+                <strong>{{ proposta['numero'] }}</strong><br>
+                Emissão: {{ proposta['criada_em']|data_br }}<br>
+                Validade: {{ proposta['validade']|data_br if proposta['validade'] else 'Não informada' }}
+            </div>
+        </header>
+
+        <h2>Cliente</h2>
+        <div class="dados-proposta">
+            <strong>{{ proposta['cliente'] }}</strong><br>
+            {% if proposta['documento'] %}CPF/CNPJ: {{ proposta['documento'] }}<br>{% endif %}
+            {% if proposta['email'] %}E-mail: {{ proposta['email'] }}<br>{% endif %}
+            {% if proposta['telefone'] %}Telefone: {{ proposta['telefone'] }}<br>{% endif %}
+            {% if proposta['endereco'] %}{{ proposta['endereco'] }}{% endif %}
+        </div>
+
+        <h2>Itens e valores</h2>
+        <table class="tabela-itens-proposta">
+            <thead><tr><th>Descrição</th><th class="numero">Quantidade</th><th class="numero">Preço unitário</th><th class="numero">Total</th></tr></thead>
+            <tbody>
+                {% for item in itens %}
+                <tr><td>{{ item['descricao'] }}</td><td class="numero">{{ item['quantidade']|numero_br }}</td><td class="numero">{{ item['preco_unitario']|moeda_br }}</td><td class="numero">{{ item['valor_total']|moeda_br }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <div class="total-proposta">Total: {{ proposta['valor_total']|moeda_br }}</div>
+        {% if proposta['prazo_entrega'] %}<h2>Prazo de entrega/execução</h2><p>{{ proposta['prazo_entrega'] }}</p>{% endif %}
+        {% if proposta['condicoes'] %}<h2>Condições comerciais</h2><p>{{ proposta['condicoes'] }}</p>{% endif %}
+        {% if proposta['observacoes'] %}<h2>Observações</h2><p>{{ proposta['observacoes'] }}</p>{% endif %}
+    </article>
+</div>
+{% endblock %}

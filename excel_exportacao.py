@@ -87,7 +87,9 @@ def _valor_celula(cabecalho, valor):
 
     if any(palavra in nome for palavra in (
         "valor", "preço", "preco", "recebido", "pago", "resultado",
-        "saldo", "comissão", "comissao", "faturamento", "entrada",
+        "saldo", "comissão", "comissao", "remuneração", "remuneracao",
+        "salário", "salario",
+        "faturamento", "entrada",
         "saída", "saida", "vale-transporte", "vale-alimentação",
         "vale-alimentacao"
     )):

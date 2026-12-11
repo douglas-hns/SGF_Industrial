@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block titulo %}Definir senha pessoal - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+.senha-container { width:100%; max-width:760px; margin:0 auto; }
+.senha-topo { background:#C5D5E8; padding:14px 18px; border-radius:6px; margin-bottom:18px; }
+.senha-topo h1 { margin:0 0 5px; color:#1E293B; font-size:22px; }
+.senha-topo p { margin:0; color:#46566A; font-size:13px; }
+.senha-card { padding:24px; background:#FFFFFF; border:1px solid #DCE3EC; border-radius:12px; box-shadow:0 4px 14px rgba(23,54,93,.05); }
+.senha-campo { margin-bottom:16px; }
+.senha-campo label { display:block; margin-bottom:6px; color:#34465B; font-size:13px; font-weight:700; }
+.senha-campo input[type="password"],.senha-campo input[type="text"] { width:100%; padding:11px 12px; border:1px solid #B8CADD; border-radius:6px; }
+.senha-ajuda { display:block; margin-top:6px; color:#718096; font-size:12px; }
+.senha-erro { margin-bottom:14px; padding:10px 12px; background:#FDECEC; border:1px solid #F5C2C2; border-radius:6px; color:#A12626; font-size:13px; }
+.senha-acoes { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.senha-acoes button,.senha-sair { display:inline-block; padding:10px 16px; border:0; border-radius:6px; background:#17365D; color:#FFFFFF; font-size:13px; font-weight:700; text-decoration:none; cursor:pointer; }
+.senha-acoes button:hover,.senha-sair:hover { background:#245184; }
+.senha-mostrar { display:flex; align-items:center; gap:7px; margin:4px 0 18px; color:#526274; font-size:12px; cursor:pointer; }
+.senha-mostrar input { width:auto; margin:0; }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="senha-container">
+    <div class="senha-topo">
+        <h1>Defina sua senha pessoal</h1>
+        <p>Entre com a senha temporária recebida do administrador e crie uma senha pessoal para continuar.</p>
+    </div>
+    <div class="senha-card">
+        {% if erro %}<div class="senha-erro" role="alert">{{ erro }}</div>{% endif %}
+        <form method="POST" action="{{ url_for('alterar_senha_primeiro_acesso') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="senha-campo">
+                <label for="nova_senha">Nova senha pessoal</label>
+                <input id="nova_senha" name="nova_senha" type="password" minlength="10" autocomplete="new-password" required>
+                <small class="senha-ajuda">Use pelo menos 10 caracteres.</small>
+            </div>
+            <div class="senha-campo">
+                <label for="confirmar_senha">Confirme a nova senha</label>
+                <input id="confirmar_senha" name="confirmar_senha" type="password" minlength="10" autocomplete="new-password" required>
+            </div>
+            <label class="senha-mostrar" for="mostrar_senhas">
+                <input id="mostrar_senhas" type="checkbox">
+                Mostrar senhas
+            </label>
+            <div class="senha-acoes">
+                <button type="submit">Salvar minha senha</button>
+            </div>
+        </form>
+        <form method="POST" action="{{ url_for('logout') }}" style="margin-top:12px;">
+            <button class="senha-sair" type="submit">Sair do sistema</button>
+        </form>
+    </div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const mostrar = document.getElementById("mostrar_senhas");
+    const campos = [document.getElementById("nova_senha"), document.getElementById("confirmar_senha")];
+    if (mostrar) {
+        mostrar.addEventListener("change", function () {
+            campos.forEach(function (campo) {
+                if (campo) campo.type = mostrar.checked ? "text" : "password";
+            });
+        });
+    }
+});
+</script>
+{% endblock %}

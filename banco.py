@@ -115,11 +115,20 @@ def criar_tabelas():
             valor REAL DEFAULT 0,
             situacao TEXT DEFAULT 'Ativa',
             observacoes TEXT,
+            colaborador_id INTEGER,
             FOREIGN KEY (empresa_id) REFERENCES empresas(id),
             FOREIGN KEY (cliente_id) REFERENCES clientes(id),
             FOREIGN KEY (equipamento_id) REFERENCES equipamentos(id)
         )
     """)
+
+    colunas_locacoes = [
+        coluna["name"] for coluna in cursor.execute(
+            "PRAGMA table_info(locacoes)"
+        ).fetchall()
+    ]
+    if "colaborador_id" not in colunas_locacoes:
+        cursor.execute("ALTER TABLE locacoes ADD COLUMN colaborador_id INTEGER")
 
     # Registros de calibração de equipamentos recebidos dos clientes
     cursor.execute("""
@@ -212,6 +221,84 @@ def criar_tabelas():
         )
     """)
 
+    # Permite vincular um login a um colaborador e definir acessos por módulo.
+    colunas_usuarios = [
+        coluna["name"] for coluna in cursor.execute(
+            "PRAGMA table_info(usuarios)"
+        ).fetchall()
+    ]
+    if "colaborador_id" not in colunas_usuarios:
+        cursor.execute("ALTER TABLE usuarios ADD COLUMN colaborador_id INTEGER")
+    if "acesso_personalizado" not in colunas_usuarios:
+        cursor.execute("""
+            ALTER TABLE usuarios ADD COLUMN acesso_personalizado INTEGER
+            NOT NULL DEFAULT 0 CHECK (acesso_personalizado IN (0, 1))
+        """)
+    if "deve_alterar_senha" not in colunas_usuarios:
+        cursor.execute("""
+            ALTER TABLE usuarios ADD COLUMN deve_alterar_senha INTEGER
+            NOT NULL DEFAULT 0 CHECK (deve_alterar_senha IN (0, 1))
+        """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS usuario_acessos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usuario_id INTEGER NOT NULL,
+            modulo TEXT NOT NULL,
+            UNIQUE (usuario_id, modulo),
+            FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS usuario_horarios (
+            usuario_id INTEGER NOT NULL,
+            dia_semana INTEGER NOT NULL CHECK (dia_semana BETWEEN 1 AND 7),
+            hora_inicio TEXT NOT NULL,
+            hora_fim TEXT NOT NULL,
+            PRIMARY KEY (usuario_id, dia_semana),
+            FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS usuario_sessoes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usuario_id INTEGER NOT NULL,
+            empresa_id INTEGER NOT NULL,
+            usuario_nome TEXT NOT NULL DEFAULT '',
+            inicio_em TEXT NOT NULL,
+            ultima_atividade TEXT NOT NULL,
+            fim_em TEXT,
+            motivo_fim TEXT,
+            FOREIGN KEY (usuario_id) REFERENCES usuarios(id),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+        )
+    """)
+    colunas_sessoes = {
+        linha["name"] for linha in cursor.execute(
+            "PRAGMA table_info(usuario_sessoes)"
+        ).fetchall()
+    }
+    if "usuario_nome" not in colunas_sessoes:
+        cursor.execute(
+            "ALTER TABLE usuario_sessoes ADD COLUMN usuario_nome TEXT NOT NULL DEFAULT ''"
+        )
+    cursor.execute("""
+        UPDATE usuario_sessoes
+        SET usuario_nome = COALESCE((
+            SELECT nome FROM usuarios WHERE usuarios.id = usuario_sessoes.usuario_id
+        ), 'Usuário removido')
+        WHERE usuario_nome = ''
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_usuario_sessoes_empresa_inicio
+        ON usuario_sessoes (empresa_id, inicio_em DESC)
+    """)
+    cursor.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_colaborador_unico
+        ON usuarios (empresa_id, colaborador_id)
+        WHERE colaborador_id IS NOT NULL
+    """)
+
 
 
     # Cadastro de colaboradores e resumo mensal de ponto
@@ -265,6 +352,7 @@ def criar_tabelas():
             percentual_comissao REAL,
             base_comissao TEXT NOT NULL DEFAULT 'empresa',
             percentual_comissao_locacao REAL,
+            base_comissao_locacao TEXT NOT NULL DEFAULT 'empresa',
             FOREIGN KEY (empresa_id) REFERENCES empresas(id)
         )
     """)
@@ -281,6 +369,11 @@ def criar_tabelas():
         cursor.execute("""
             ALTER TABLE rh_configuracoes
             ADD COLUMN percentual_comissao_locacao REAL
+        """)
+    if "base_comissao_locacao" not in colunas_configuracao_rh:
+        cursor.execute("""
+            ALTER TABLE rh_configuracoes
+            ADD COLUMN base_comissao_locacao TEXT NOT NULL DEFAULT 'empresa'
         """)
 
     cursor.execute("""
@@ -351,6 +444,24 @@ def criar_tabelas():
         )
     """)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_pagamentos_salariais (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            valor REAL NOT NULL CHECK (valor > 0),
+            data_vencimento TEXT NOT NULL,
+            observacoes TEXT,
+            conta_pagar_id INTEGER NOT NULL UNIQUE,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, colaborador_id, competencia),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id),
+            FOREIGN KEY (conta_pagar_id) REFERENCES contas_pagar(id)
+        )
+    """)
+
     # Tabela de vendas
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS vendas (
@@ -363,6 +474,43 @@ def criar_tabelas():
             observacoes TEXT,
             FOREIGN KEY (empresa_id) REFERENCES empresas(id),
             FOREIGN KEY (cliente_id) REFERENCES clientes(id)
+        )
+    """)
+
+    # Propostas comerciais: documentos comerciais sem emissão fiscal.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS propostas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            cliente_id INTEGER NOT NULL,
+            vendedor_id INTEGER,
+            numero TEXT NOT NULL,
+            criada_em TEXT NOT NULL,
+            validade TEXT,
+            situacao TEXT NOT NULL DEFAULT 'Rascunho',
+            valor_total REAL NOT NULL DEFAULT 0,
+            condicoes TEXT,
+            prazo_entrega TEXT,
+            observacoes TEXT,
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (cliente_id) REFERENCES clientes(id),
+            FOREIGN KEY (vendedor_id) REFERENCES colaboradores(id),
+            UNIQUE (empresa_id, numero)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS itens_proposta (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            proposta_id INTEGER NOT NULL,
+            produto_id INTEGER,
+            descricao TEXT NOT NULL,
+            quantidade REAL NOT NULL CHECK (quantidade > 0),
+            preco_unitario REAL NOT NULL CHECK (preco_unitario >= 0),
+            valor_total REAL NOT NULL CHECK (valor_total >= 0),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (proposta_id) REFERENCES propostas(id),
+            FOREIGN KEY (produto_id) REFERENCES produtos(id)
         )
     """)
 

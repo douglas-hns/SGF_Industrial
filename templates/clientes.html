@@ -274,7 +274,11 @@
 
         <div class="campo-cliente">
             <label for="cliente-documento">CPF/CNPJ</label>
-            <input id="cliente-documento" name="documento">
+            <div style="display:flex;gap:8px;align-items:center;">
+                <input id="cliente-documento" name="documento" maxlength="18" inputmode="numeric" style="margin:0;">
+                <button type="button" id="consultar-cnpj" style="white-space:nowrap;">Consultar CNPJ</button>
+            </div>
+            <small id="status-cnpj" aria-live="polite" style="color:#64748B;min-height:16px;"></small>
         </div>
 
         <div class="campo-cliente">
@@ -298,6 +302,57 @@
     </div>
 </form>
 </div> <!-- Fecha o card de cadastro de clientes -->
+
+<script>
+(() => {
+    const documento = document.getElementById("cliente-documento");
+    const nome = document.getElementById("cliente-nome");
+    const telefone = document.getElementById("cliente-telefone");
+    const email = document.getElementById("cliente-email");
+    const endereco = document.getElementById("cliente-endereco");
+    const botao = document.getElementById("consultar-cnpj");
+    const status = document.getElementById("status-cnpj");
+
+    botao.addEventListener("click", async () => {
+        const cnpj = documento.value.replace(/\D/g, "");
+        if (cnpj.length !== 14) {
+            status.textContent = "Informe um CNPJ válido com 14 números.";
+            status.style.color = "#B42318";
+            return;
+        }
+
+        botao.disabled = true;
+        status.textContent = "Consultando dados cadastrais...";
+        status.style.color = "#64748B";
+        try {
+            const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
+            if (!resposta.ok) throw new Error("CNPJ não localizado ou serviço indisponível.");
+            const dados = await resposta.json();
+            nome.value = dados.razao_social || dados.nome_fantasia || nome.value;
+            telefone.value = dados.ddd_telefone_1 || dados.ddd_telefone_2 || telefone.value;
+            email.value = dados.email || email.value;
+            const partes = [
+                dados.descricao_tipo_de_logradouro,
+                dados.logradouro,
+                dados.numero,
+                dados.complemento,
+                dados.bairro,
+                dados.municipio,
+                dados.uf,
+                dados.cep ? `CEP ${dados.cep}` : ""
+            ].filter(Boolean);
+            endereco.value = partes.join(", ");
+            status.textContent = "Dados encontrados. Confira e complete antes de salvar.";
+            status.style.color = "#237747";
+        } catch (erro) {
+            status.textContent = erro.message || "Não foi possível consultar agora; preencha os dados manualmente.";
+            status.style.color = "#B42318";
+        } finally {
+            botao.disabled = false;
+        }
+    });
+})();
+</script>
                 
 
               <style>

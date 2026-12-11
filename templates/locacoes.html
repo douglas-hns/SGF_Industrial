@@ -76,6 +76,21 @@
                         </select>
                     </div>
 
+                    {% if colaboradores_locacao %}
+                    <div class="campo">
+                        <label for="colaborador_locacao">Colaborador responsável pela locação{% if base_comissao_locacao == 'individual' %} (obrigatório){% else %} (opcional){% endif %}</label>
+                        <select id="colaborador_locacao" name="colaborador_id" {% if base_comissao_locacao == 'individual' %}required{% endif %}>
+                            <option value="">{% if base_comissao_locacao == 'individual' %}Selecione o responsável{% else %}Sem atribuição individual{% endif %}</option>
+                            {% for colaborador in colaboradores_locacao %}
+                            <option value="{{ colaborador['id'] }}">{{ colaborador['nome'] }}</option>
+                            {% endfor %}
+                        </select>
+                        <small>{% if base_comissao_locacao == 'individual' %}A comissão desta locação será calculada apenas para o responsável selecionado.{% else %}No modo empresa, todos os colaboradores habilitados recebem comissão. Informar o responsável também ajuda se a empresa passar ao modo individual no futuro.{% endif %}</small>
+                    </div>
+                    {% elif base_comissao_locacao == 'individual' %}
+                    <p class="campo campo-completo" style="color:#8A4B08;">Para calcular comissão individual, habilite um colaborador para comissões de locação em Recursos Humanos.</p>
+                    {% endif %}
+
                     <div class="campo">
                         <label>Modalidade</label>
                         <select name="modalidade" required>
@@ -123,6 +138,7 @@
             <th>Cliente</th>
             <th>Equipamento</th>
             <th>Modalidade</th>
+            <th>Responsável</th>
             <th>Retirada</th>
             <th>Devolução prevista</th>
             <th>Valor</th>
@@ -137,6 +153,7 @@
             <td>{{ registro.cliente_nome }}</td>
             <td>{{ registro.equipamento_nome }}</td>
             <td>{{ registro.modalidade }}</td>
+            <td>{{ registro.colaborador_responsavel_nome or '—' }}</td>
 
             <td>
                 {{ registro.data_retirada|data_br }}
@@ -180,7 +197,7 @@
 
         {% else %}
         <tr>
-            <td colspan="8" class="vazio">
+            <td colspan="9" class="vazio">
                 Nenhuma locação cadastrada até o momento.
             </td>
         </tr>

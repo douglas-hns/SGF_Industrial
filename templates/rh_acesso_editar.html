@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block titulo %}Editar acessos - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+.edicao-acesso { width:100%; max-width:none; }
+.topo-edicao { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; background:#C5D5E8; padding:14px 18px; border-radius:6px; margin-bottom:18px; }
+.topo-edicao h1 { margin:0 0 4px; color:#1E293B; font-size:22px; font-weight:600; }
+.topo-edicao p { margin:0; color:#46566A; font-size:13px; }
+.card-edicao { background:#FFFFFF; border:1px solid #DCE3EC; border-radius:12px; padding:22px; box-shadow:0 4px 14px rgba(23,54,93,.05); }
+.dados-usuario { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:20px; }
+.dado { padding:12px 14px; background:#F4F7FB; border:1px solid #DCE3EC; border-radius:7px; }
+.dado span { display:block; margin-bottom:4px; color:#718096; font-size:12px; }
+.dado strong { color:#17365D; font-size:14px; overflow-wrap:anywhere; }
+.lista-modulos { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:16px 0 20px; }
+.modulo { display:flex; align-items:center; gap:9px; padding:13px 14px; background:#F4F7FB; border:1px solid #DCE3EC; border-radius:7px; color:#334155; font-size:13px; font-weight:600; cursor:pointer; }
+.modulo input { width:auto; margin:0; }
+.acoes-edicao { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.acoes-edicao button,.cancelar { display:inline-block; padding:10px 15px; border:0; border-radius:6px; font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; }
+.acoes-edicao button { background:#17365D; color:#FFFFFF; }
+.cancelar { background:#E8EEF5; color:#17365D; }
+.secao-horario { margin:22px 0; padding:17px; background:#F4F7FB; border:1px solid #DCE3EC; border-radius:8px; }
+.secao-horario h2 { margin:0 0 6px; color:#1E3A5F; font-size:17px; }
+.secao-horario p { margin:0 0 14px; color:#718096; font-size:13px; }
+.ativa-horario { display:flex; align-items:center; gap:8px; color:#334155; font-size:13px; font-weight:600; }
+.ativa-horario input,.dias-horario input { width:auto; margin:0; }
+.dias-horario { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+.dias-horario label { display:flex; align-items:center; gap:6px; padding:8px 10px; background:white; border:1px solid #DCE3EC; border-radius:6px; color:#334155; font-size:12px; }
+.faixa-horario { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; max-width:460px; margin-top:12px; }
+.faixa-horario label { display:block; color:#34465B; font-size:12px; font-weight:bold; }
+.faixa-horario input { width:100%; margin-top:6px; padding:9px 10px; border:1px solid #B8CADD; border-radius:6px; }
+.vinculo-rh { display:inline-block; margin-top:18px; padding:9px 12px; background:#E8EEF5; color:#17365D; border-radius:6px; text-decoration:none; font-size:13px; font-weight:600; }
+.voltar-acessos { display:inline-block; padding:9px 13px; background:#FFFFFF; color:#17365D; border:1px solid #B8CADD; border-radius:6px; text-decoration:none; font-size:13px; font-weight:600; white-space:nowrap; }
+.voltar-acessos:hover { background:#F4F7FB; }
+.dado input { width:100%; padding:8px 10px; border:1px solid #B8CADD; border-radius:6px; color:#17365D; font-size:14px; }
+@media(max-width:650px) { .dados-usuario,.lista-modulos { grid-template-columns:1fr; } .card-edicao { padding:17px; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="edicao-acesso">
+    <div class="topo-edicao">
+        <h1>Editar acessos do usuário</h1>
+        <p>Marque somente as áreas que esta pessoa pode abrir no SGF.</p>
+        <a class="voltar-acessos" href="{{ url_for('rh_acessos') }}">Voltar aos acessos</a>
+    </div>
+    <div class="card-edicao">
+        <form method="POST" action="{{ url_for('rh_acessos') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="acao" value="atualizar_acesso">
+        <input type="hidden" name="usuario_id" value="{{ usuario['id'] }}">
+        <div class="dados-usuario">
+            <div class="dado"><label for="nome_usuario"><span>Nome do colaborador</span></label><input id="nome_usuario" name="nome_usuario" type="text" maxlength="120" value="{{ usuario['nome'] }}" required></div>
+            <div class="dado"><span>E-mail de login</span><strong>{{ usuario['email'] }}</strong></div>
+            <div class="dado"><span>Situação</span><strong>{{ 'Ativo' if usuario['ativo'] else 'Inativo' }}</strong></div>
+        </div>
+            <strong>Áreas permitidas</strong>
+            <div class="lista-modulos">
+                {% for chave, nome in modulos_acesso.items() %}
+                <label class="modulo">
+                    <input type="checkbox" name="modulos" value="{{ chave }}" {% if chave in acessos_usuario %}checked{% endif %}>
+                    {{ nome }}
+                </label>
+                {% endfor %}
+            </div>
+            <section class="secao-horario">
+                <h2>Horário de acesso</h2>
+                <p>Sem restrição, o login poderá ser usado a qualquer dia e horário.</p>
+                <label class="ativa-horario">
+                    <input id="horario_restrito" type="checkbox" name="horario_restrito" value="1" {% if horario_restrito %}checked{% endif %}>
+                    Restringir o acesso a dias e horários específicos
+                </label>
+                <fieldset id="campos_horario" style="border:0;padding:0;margin:0;" {% if not horario_restrito %}disabled{% endif %}>
+                    <div class="dias-horario">
+                        {% for dia, nome in [(1,'Segunda'),(2,'Terça'),(3,'Quarta'),(4,'Quinta'),(5,'Sexta'),(6,'Sábado'),(7,'Domingo')] %}
+                        <label><input type="checkbox" name="dias_semana" value="{{ dia }}" {% if dia in dias_horarios %}checked{% endif %}>{{ nome }}</label>
+                        {% endfor %}
+                    </div>
+                    <div class="faixa-horario">
+                        <label>Início do acesso<input type="time" name="hora_inicio" value="{{ hora_inicio }}" required></label>
+                        <label>Fim do acesso<input type="time" name="hora_fim" value="{{ hora_fim }}" required></label>
+                    </div>
+                </fieldset>
+            </section>
+            <div class="acoes-edicao">
+                <button type="submit">Salvar acessos</button>
+                <a class="cancelar" href="{{ url_for('rh_acessos') }}">Cancelar</a>
+            </div>
+        </form>
+        {% if usuario['colaborador_id'] %}
+        <a class="vinculo-rh" href="{{ url_for('editar_colaborador', id=usuario['colaborador_id']) }}">Editar cadastro do colaborador no RH</a>
+        {% else %}
+        <a class="vinculo-rh" href="{{ url_for('recursos_humanos', secao='colaboradores') }}">Vincular este login a um cadastro do RH</a>
+        {% endif %}
+    </div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const controle = document.getElementById("horario_restrito");
+    const campos = document.getElementById("campos_horario");
+    if (controle && campos) {
+        controle.addEventListener("change", function () {
+            campos.disabled = !controle.checked;
+        });
+    }
+});
+</script>
+{% endblock %}

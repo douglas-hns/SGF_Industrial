@@ -225,23 +225,42 @@
 
 /* Botão de saída */
 .menu-sair {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     width: 100%;
-    margin-top: 12px;
-    padding: 12px;
-    background: #17365D;
-    color: #FFFFFF;
-    border: 1px solid #2474B8;
-    border-radius: 8px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: #344250;
+    color: #D8E0E9;
+    border: 1px solid #526273;
+    border-radius: 7px;
     font-size: 13px;
-    font-weight: bold;
+    font-weight: 600;
     font-family: inherit;
     cursor: pointer;
     text-align: left;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.12);
+    transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .menu-sair:hover {
-    background: #2474B8;
+    background: #3F4E5D;
+    border-color: #718096;
+    color: #FFFFFF;
+    box-shadow: 0 3px 7px rgba(0,0,0,0.18);
+}
+
+.menu-sair:focus-visible {
+    outline: 2px solid #AFC1D1;
+    outline-offset: 2px;
+}
+
+.menu-sair svg {
+    width: 19px;
+    height: 19px;
+    flex: 0 0 19px;
+    color: #B9C7D8;
 }
     
     </style>
@@ -304,16 +323,77 @@
 <!-- Menu lateral compartilhado -->
 <nav class="menu">
 
-    {% if session.get("perfil") in ("Proprietario", "Financeiro") %}
+    {% if session.get("acesso_personalizado") %}
+
+        {% if 'visao_geral' in session.get('modulos', []) %}
+        <div class="menu-titulo">PRINCIPAL</div>
+        <a href="/">Visão geral</a>
+        {% endif %}
+
+        {% if 'comercial' in session.get('modulos', []) or 'painel_tv' in session.get('modulos', []) %}
+        <details class="menu-expansivel" {% if request.path in ('/clientes', '/vendas', '/locacoes', '/painel-comercial-tv') or request.path.startswith('/propostas') %}open{% endif %}>
+            <summary>Comercial</summary>
+            {% if 'comercial' in session.get('modulos', []) %}
+            <a class="menu-subitem" href="/clientes">Clientes</a>
+            <a class="menu-subitem" href="/vendas">Vendas</a>
+            <a class="menu-subitem" href="/propostas">Propostas</a>
+            <a class="menu-subitem" href="/locacoes">Locações</a>
+            {% endif %}
+            {% if 'painel_tv' in session.get('modulos', []) %}<a class="menu-subitem" href="/painel-comercial-tv">Modo TV</a>{% endif %}
+        </details>
+        {% endif %}
+
+        {% if 'estoque_consulta' in session.get('modulos', []) or 'logistica' in session.get('modulos', []) %}
+        <details class="menu-expansivel" {% if request.path in ('/estoque-consulta', '/produtos', '/movimentacoes-estoque', '/equipamentos', '/calibracoes') %}open{% endif %}>
+            <summary>Estoque e logística</summary>
+            {% if 'estoque_consulta' in session.get('modulos', []) %}<a class="menu-subitem" href="/estoque-consulta">Consultar estoque</a>{% endif %}
+            {% if 'logistica' in session.get('modulos', []) %}
+            <a class="menu-subitem" href="/equipamentos">Equipamentos</a>
+            <a class="menu-subitem" href="/calibracoes">Calibrações</a>
+            <a class="menu-subitem" href="/produtos">Produtos</a>
+            <a class="menu-subitem" href="/movimentacoes-estoque">Movimentações de estoque</a>
+            {% endif %}
+        </details>
+        {% endif %}
+
+        {% if 'rh' in session.get('modulos', []) %}
+        <details class="menu-expansivel" {% if request.path.startswith('/rh') %}open{% endif %}>
+            <summary>Recursos Humanos</summary>
+            <a class="menu-subitem" href="/rh?secao=colaboradores">Colaboradores</a>
+            <a class="menu-subitem" href="/rh?secao=ponto_beneficios">Ponto e benefícios</a>
+            <a class="menu-subitem" href="/rh?secao=comissoes">Comissões</a>
+            <a class="menu-subitem" href="/rh?secao=pagamentos">Pagamentos</a>
+        </details>
+        {% endif %}
+
+        {% if 'financeiro' in session.get('modulos', []) %}
+        <details class="menu-expansivel" {% if request.path in ('/fluxo-caixa', '/contas-pagar', '/contas-receber', '/fechamento-mensal', '/fechamento-anual') %}open{% endif %}>
+            <summary>Financeiro</summary>
+            <a class="menu-subitem" href="/fluxo-caixa">Fluxo de caixa</a>
+            <a class="menu-subitem" href="/contas-pagar">Contas a pagar</a>
+            <a class="menu-subitem" href="/contas-receber">Contas a receber</a>
+            <a class="menu-subitem" href="/fechamento-mensal">Fechamento mensal</a>
+            <a class="menu-subitem" href="/fechamento-anual">Fechamento anual</a>
+        </details>
+        {% endif %}
+
+    {% elif session.get("perfil") in ("Proprietario", "Financeiro") %}
+
+        {% if session.get("perfil") == "Proprietario" %}
+        <div class="menu-titulo">ÁREA DO ADMINISTRADOR</div>
+        <a class="menu-subitem" href="/rh/acessos">Acessos ao sistema</a>
+        {% endif %}
 
         <div class="menu-titulo">PRINCIPAL</div>
         <a href="/">Visão geral</a>
 
-        <details class="menu-expansivel" {% if request.path in ('/clientes', '/vendas', '/locacoes') %}open{% endif %}>
+        <details class="menu-expansivel" {% if request.path in ('/clientes', '/vendas', '/locacoes') or request.path.startswith('/propostas') %}open{% endif %}>
             <summary>Comercial</summary>
             <a class="menu-subitem" href="/clientes">Clientes</a>
             <a class="menu-subitem" href="/vendas">Vendas</a>
+            <a class="menu-subitem" href="/propostas">Propostas</a>
             <a class="menu-subitem" href="/locacoes">Locações</a>
+            {% if session.get("perfil") == "Proprietario" %}<a class="menu-subitem" href="/painel-comercial-tv">Modo TV</a>{% endif %}
         </details>
 
         <details class="menu-expansivel" {% if request.path in ('/equipamentos', '/calibracoes', '/produtos', '/movimentacoes-estoque') %}open{% endif %}>
@@ -324,11 +404,12 @@
             <a class="menu-subitem" href="/movimentacoes-estoque">Movimentações de estoque</a>
         </details>
 
-        <details class="menu-expansivel" {% if request.path.startswith('/rh') and (request.path != '/rh' or request.args.get('secao')) %}open{% endif %}>
+        <details class="menu-expansivel" {% if (request.path == '/rh' and request.args.get('secao')) or request.path.startswith('/rh/colaboradores/') %}open{% endif %}>
             <summary>Recursos Humanos</summary>
             <a class="menu-subitem" href="/rh?secao=colaboradores">Colaboradores</a>
             <a class="menu-subitem" href="/rh?secao=ponto_beneficios">Ponto e benefícios</a>
             <a class="menu-subitem" href="/rh?secao=comissoes">Comissões</a>
+            <a class="menu-subitem" href="/rh?secao=pagamentos">Pagamentos</a>
         </details>
 
         <details class="menu-expansivel" {% if request.path in ('/fluxo-caixa', '/contas-pagar', '/contas-receber', '/fechamento-mensal', '/fechamento-anual') %}open{% endif %}>
@@ -350,9 +431,14 @@
 
     {% elif session.get("perfil") == "Comercial" %}
 
-        <details class="menu-expansivel" {% if request.path == '/vendas' %}open{% endif %}>
+        <details class="menu-expansivel" {% if request.path in ('/vendas', '/propostas') %}open{% endif %}>
             <summary>Comercial</summary>
             <a class="menu-subitem" href="/vendas">Vendas</a>
+            <a class="menu-subitem" href="/propostas">Propostas</a>
+        </details>
+        <details class="menu-expansivel" {% if request.path == '/estoque-consulta' %}open{% endif %}>
+            <summary>Estoque</summary>
+            <a class="menu-subitem" href="/estoque-consulta">Consultar estoque</a>
         </details>
 
     {% endif %}
@@ -361,6 +447,12 @@
 
     <form method="POST" action="{{ url_for('logout') }}">
         <button type="submit" class="menu-sair">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="7" r="3"></circle>
+                <path d="M2.5 20v-1a5.5 5.5 0 0 1 11 0v1z"></path>
+                <path d="M15 12h7m-3-3 3 3-3 3"></path>
+                <path d="M20 5v-2h-4"></path>
+            </svg>
             Sair do sistema
         </button>
     </form>

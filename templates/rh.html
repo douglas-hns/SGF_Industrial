@@ -26,6 +26,7 @@ th { background:#DCE7F3; color:#17365D; padding:11px 12px; text-align:left; bord
 td { padding:11px 12px; color:#334155; border:1px solid #D5DFEA; font-size:13px; }
 tbody tr:nth-child(even) { background:#F4F7FB; }
 .badge { display:inline-block; padding:6px 10px; border-radius:16px; background:#E5F5EC; color:#237747; font-size:12px; font-weight:bold; }
+.badge-pendente { background:#FFF4E5; color:#9A5B00; }
 .rh-opcoes { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:18px; }
 .rh-opcao { display:block; padding:22px; background:#FFFFFF; border:1px solid #DCE3EC; border-left:4px solid #2474B8; border-radius:10px; color:#17365D; text-decoration:none; box-shadow:0 4px 14px rgba(23,54,93,0.05); }
 .rh-opcao:hover { background:#F7FAFD; border-color:#B8CADD; }
@@ -38,8 +39,8 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
 <div class="container">
     <div class="topo">
         <div>
-            <h1>{% if secao == 'colaboradores' %}Colaboradores{% elif secao == 'ponto_beneficios' %}Ponto e benefícios{% elif secao == 'comissoes' %}Comissões{% else %}Recursos Humanos{% endif %}</h1>
-            <p class="subtitulo">{% if secao == 'colaboradores' %}Cadastre, consulte e atualize os dados dos colaboradores.{% elif secao == 'ponto_beneficios' %}Organize os resumos mensais de ponto e os benefícios individuais.{% elif secao == 'comissoes' %}Configure, confira e lance os pagamentos das comissões.{% else %}Escolha uma área para continuar no módulo de Recursos Humanos.{% endif %}</p>
+            <h1>{% if secao == 'colaboradores' %}Colaboradores{% elif secao == 'ponto_beneficios' %}Ponto e benefícios{% elif secao == 'comissoes' %}Comissões{% elif secao == 'pagamentos' %}Pagamentos{% else %}Recursos Humanos{% endif %}</h1>
+            <p class="subtitulo">{% if secao == 'colaboradores' %}Cadastre, consulte e atualize os dados dos colaboradores.{% elif secao == 'ponto_beneficios' %}Organize os resumos mensais de ponto e os benefícios individuais.{% elif secao == 'comissoes' %}Configure, confira e lance os pagamentos das comissões.{% elif secao == 'pagamentos' %}Registre os valores finais informados pela contabilidade e acompanhe os pagamentos mensais dos colaboradores.{% else %}Escolha uma área para continuar no módulo de Recursos Humanos.{% endif %}</p>
         </div>
     </div>
 
@@ -60,11 +61,94 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
     </div>
     {% endif %}
 
+    {% if secao == 'pagamentos' %}
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Registrar pagamento mensal</h2>
+            <p>Informe o valor final recebido da contabilidade. O SGF não calcula descontos nem folha de pagamento.</p>
+        </div>
+        {% if colaboradores %}
+        <form method="POST" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="acao" value="pagamento_salarial">
+            <div class="campo">
+                <label for="colaborador_pagamento">Colaborador</label>
+                <select id="colaborador_pagamento" name="colaborador_id" required>
+                    <option value="">Selecione o colaborador</option>
+                    {% for colaborador in colaboradores %}
+                    <option value="{{ colaborador['id'] }}">{{ colaborador['nome'] }} — {{ colaborador['situacao'] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="campo">
+                <label for="competencia_pagamento">Mês de referência</label>
+                <input id="competencia_pagamento" name="competencia" type="month" value="{{ mes_pagamentos }}" required>
+            </div>
+            <div class="campo">
+                <label for="valor_pagamento">Valor final informado pela contabilidade (R$)</label>
+                <input id="valor_pagamento" name="valor_pagamento" type="number" min="0.01" step="0.01" placeholder="0,00" required>
+            </div>
+            <div class="campo">
+                <label for="vencimento_pagamento">Data de vencimento</label>
+                <input id="vencimento_pagamento" name="data_vencimento" type="date" required>
+            </div>
+            <div class="campo campo-completo">
+                <label for="observacoes_pagamento">Observações</label>
+                <textarea id="observacoes_pagamento" name="observacoes" maxlength="1000"></textarea>
+            </div>
+            <div class="acoes">
+                <button type="submit">Registrar pagamento</button>
+            </div>
+        </form>
+        {% else %}
+        <p>Cadastre um colaborador antes de registrar pagamentos.</p>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Pagamentos registrados</h2>
+            <p>Competência {{ mes_pagamentos|mes_br }}. Total registrado: {{ total_pagamentos_salariais|moeda_br }}. A baixa e a situação são controladas em Contas a Pagar.</p>
+        </div>
+        <form method="GET" class="form-grid" style="margin-bottom:18px;">
+            <input type="hidden" name="secao" value="pagamentos">
+            <div class="campo">
+                <label for="mes_pagamentos">Consultar mês</label>
+                <input id="mes_pagamentos" name="mes_pagamentos" type="month" value="{{ mes_pagamentos }}" required>
+            </div>
+            <div class="acoes">
+                <button type="submit">Consultar pagamentos</button>
+            </div>
+        </form>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr><th>Competência</th><th>Colaborador</th><th>Valor informado</th><th>Vencimento</th><th>Situação</th><th>Observações</th></tr>
+                </thead>
+                <tbody>
+                    {% for pagamento in pagamentos_salariais %}
+                    <tr>
+                        <td>{{ pagamento['competencia']|mes_br }}</td>
+                        <td>{{ pagamento['colaborador_nome'] }}</td>
+                        <td>{{ pagamento['valor_conta']|moeda_br }}</td>
+                        <td>{{ pagamento['vencimento_conta']|data_br }}</td>
+                        <td>{{ pagamento['situacao_pagamento'] }}</td>
+                        <td>{{ pagamento['observacoes'] or '—' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" style="text-align:center;">Nenhum pagamento registrado nesta competência.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
     {% if secao == 'comissoes' %}
     <div class="card">
         <div class="titulo-secao">
             <h2>Regras de comissão</h2>
-            <p>Vendas e locações têm regras e percentuais separados. O modelo de vendas pode ser trocado sem alterar comissões já registradas.</p>
+            <p>Vendas e locações têm regras e percentuais separados. As bases podem ser alteradas sem recalcular comissões já registradas.</p>
         </div>
         <form method="POST" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -84,11 +168,18 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                        required>
             </div>
             <div class="campo">
+                <label for="base_comissao_locacao">Base da comissão de locações</label>
+                <select id="base_comissao_locacao" name="base_comissao_locacao" required>
+                    <option value="empresa" {% if base_comissao_locacao == 'empresa' %}selected{% endif %}>Total de locações da empresa para cada colaborador habilitado</option>
+                    <option value="individual" {% if base_comissao_locacao == 'individual' %}selected{% endif %}>Somente locações atribuídas ao colaborador responsável</option>
+                </select>
+            </div>
+            <div class="campo">
                 <label for="percentual_comissao_locacao">Percentual de comissão de locações (%)</label>
                 <input id="percentual_comissao_locacao" name="percentual_comissao_locacao" type="number"
                        min="0" max="100" step="0.01"
                        value="{{ percentual_comissao_locacao if percentual_comissao_locacao is not none else '' }}">
-                <small>Aplicado ao valor total de cada locação do mês para cada colaborador habilitado em locações.</small>
+                <small>Percentual aplicado conforme a base de locações selecionada abaixo.</small>
             </div>
             <div class="acoes">
                 <button type="submit">Salvar regras de comissão</button>
@@ -101,11 +192,22 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
     <div class="card">
         <div class="titulo-secao">
             <h2>Cadastrar colaborador</h2>
-            <p>Informe os dados básicos do cadastro.</p>
+            <p>{% if session.get('perfil') == 'Proprietario' %}Se já criou um login ainda não vinculado, selecione-o para preencher o nome automaticamente. Esse vínculo é opcional.{% else %}Informe os dados básicos do colaborador.{% endif %}</p>
         </div>
         <form method="POST" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="acao" value="colaborador">
+            {% if usuarios_para_vincular %}
+            <div class="campo campo-completo">
+                <label for="usuario_sistema_id">Usuário já cadastrado no sistema (opcional)</label>
+                <select id="usuario_sistema_id" name="usuario_id">
+                    <option value="">Cadastrar sem vincular usuário</option>
+                    {% for usuario in usuarios_para_vincular %}
+                    <option value="{{ usuario['id'] }}" data-nome="{{ usuario['nome'] }}" {% if usuario['id'] == usuario_vincular_id %}selected{% endif %}>{{ usuario['nome'] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
             <div class="campo">
                 <label for="nome">Nome do colaborador</label>
                 <input id="nome" name="nome" type="text" required>
@@ -558,6 +660,89 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
             </table>
         </div>
     </div>
+
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Resumo mensal por colaborador</h2>
+            <p>Conferência de ponto, benefícios e comissões em {{ mes_beneficios|mes_br }}. A remuneração mostrada é a atualmente cadastrada; o SGF não calcula a folha. Confira a situação das comissões na aba Comissões.</p>
+        </div>
+        <div class="tabela-container">
+            <table data-excel-title="Resumo mensal RH">
+                <thead>
+                    <tr>
+                        <th>Competência</th>
+                        <th>Colaborador</th>
+                        <th>Situação</th>
+                        <th>Ponto</th>
+                        <th>Benefícios</th>
+                        <th>Vínculo</th>
+                        <th>Remuneração mensal cadastrada (atual)</th>
+                        <th>Salário informado pela contabilidade</th>
+                        <th>Situação do pagamento</th>
+                        <th>Horas normais</th>
+                        <th>Horas extras</th>
+                        <th>Faltas (h)</th>
+                        <th>Atrasos (min)</th>
+                        <th>Vale-transporte</th>
+                        <th>Vale-alimentação</th>
+                        <th>Comissão vendas registrada</th>
+                        <th>Comissão locações registrada</th>
+                        <th>Total de comissões registradas</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in resumo_rh_mensal %}
+                    <tr>
+                        <td>{{ mes_beneficios|mes_br }}</td>
+                        <td>{{ item['nome'] }}</td>
+                        <td>{{ item['situacao'] }}</td>
+                        <td><span class="badge {% if item['situacao_ponto'] == 'Pendente' %}badge-pendente{% endif %}">{{ item['situacao_ponto'] }}</span></td>
+                        <td><span class="badge {% if item['situacao_beneficios'] == 'Pendente' %}badge-pendente{% endif %}">{{ item['situacao_beneficios'] }}</span></td>
+                        <td>{{ item['tipo_contratacao'] or 'Não informado' }}</td>
+                        <td>{{ item['remuneracao_mensal']|moeda_br if item['remuneracao_mensal'] is not none else 'Não informada' }}</td>
+                        <td>{{ item['valor_salario_informado']|moeda_br if item['valor_salario_informado'] is not none else 'Não lançado' }}</td>
+                        <td>{{ item['situacao_salario'] or 'Não lançado' }}</td>
+                        <td>{{ item['horas_normais']|numero_br }}</td>
+                        <td>{{ item['horas_extras']|numero_br }}</td>
+                        <td>{{ item['faltas_horas']|numero_br }}</td>
+                        <td>{{ item['atrasos_minutos'] }}</td>
+                        <td>{{ item['vale_transporte']|moeda_br }}</td>
+                        <td>{{ item['vale_alimentacao']|moeda_br }}</td>
+                        <td>{{ item['comissao_vendas']|moeda_br }}</td>
+                        <td>{{ item['comissao_locacoes']|moeda_br }}</td>
+                        <td>{{ item['total_comissoes']|moeda_br }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="18" style="text-align:center;">Nenhum colaborador ou lançamento disponível para este mês.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
     {% endif %}
 </div>
+{% if secao == 'colaboradores' %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const usuarioSistema = document.getElementById("usuario_sistema_id");
+    const campoNome = document.getElementById("nome");
+    if (!usuarioSistema || !campoNome) return;
+
+    function atualizarNomeColaborador() {
+        const opcao = usuarioSistema.options[usuarioSistema.selectedIndex];
+        const nomeUsuario = opcao ? opcao.getAttribute("data-nome") : "";
+        if (nomeUsuario) {
+            campoNome.value = nomeUsuario;
+            campoNome.readOnly = true;
+        } else {
+            campoNome.value = "";
+            campoNome.readOnly = false;
+        }
+    }
+
+    usuarioSistema.addEventListener("change", atualizarNomeColaborador);
+    atualizarNomeColaborador();
+});
+</script>
+{% endif %}
 {% endblock %}

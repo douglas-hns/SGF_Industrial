@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block titulo %}Propostas comerciais - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+    .propostas-pagina { color:#263445; }
+    .cabecalho-propostas, .cartao-propostas { background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:22px; margin-bottom:20px; }
+    .cabecalho-propostas { background:#C5D5E8; border:0; padding:14px 18px; }
+    .cabecalho-propostas h1 { color:#1E293B; font-size:22px; font-weight:600; margin:0 0 5px; }
+    .cabecalho-propostas p { color:#46566A; margin:0; font-size:14px; }
+    .titulo-proposta { background:#E8EEF5; padding:12px 15px; border-radius:5px; margin:0 0 18px; }
+    .titulo-proposta h2 { color:#1E3A5F; font-size:19px; margin:0 0 4px; }
+    .titulo-proposta p { color:#718096; font-size:13px; margin:0; }
+    .form-proposta-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 18px; }
+    .form-proposta-grid label { display:block; color:#46566A; font-size:13px; font-weight:bold; margin-bottom:5px; }
+    .form-proposta-grid input, .form-proposta-grid select, .form-proposta-grid textarea, .item-proposta input, .item-proposta select { width:100%; box-sizing:border-box; padding:9px 11px; border:1px solid #B8CADD; border-radius:6px; font:inherit; }
+    .form-proposta-grid textarea { min-height:72px; resize:vertical; }
+    .campo-proposta-inteiro { grid-column:1 / -1; }
+    .itens-proposta { overflow-x:auto; }
+    .item-proposta { display:grid; grid-template-columns:minmax(150px,1fr) minmax(180px,1.5fr) 110px 145px 38px; gap:9px; align-items:center; margin-bottom:9px; min-width:700px; }
+    .item-proposta button { border:0; color:#fff; background:#B42318; border-radius:6px; padding:9px; cursor:pointer; }
+    .acoes-proposta { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:16px; }
+    .acoes-proposta button, .botao-proposta { display:inline-block; padding:10px 16px; border:0; border-radius:6px; background:#17365D; color:white; font-weight:bold; text-decoration:none; cursor:pointer; }
+    .botao-secundario-proposta { background:#E8EEF5; color:#17365D; }
+    .tabela-propostas { width:100%; border-collapse:collapse; }
+    .tabela-propostas th { background:#DCE7F3; color:#17365D; text-align:left; }
+    .tabela-propostas th, .tabela-propostas td { padding:11px 12px; border:1px solid #D5DFEA; font-size:13px; }
+    .tabela-propostas tbody tr:nth-child(even) { background:#F4F7FB; }
+    .status-proposta { display:inline-block; padding:5px 9px; border-radius:20px; background:#E8EEF5; color:#17365D; font-size:12px; font-weight:bold; white-space:nowrap; }
+    @media(max-width:700px) { .form-proposta-grid { grid-template-columns:1fr; } .campo-proposta-inteiro { grid-column:auto; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="propostas-pagina">
+    <header class="cabecalho-propostas">
+        <h1>Propostas comerciais</h1>
+        <p>Monte uma proposta para o cliente, acompanhe o andamento e imprima ou salve em PDF.</p>
+    </header>
+
+    <section class="cartao-propostas">
+        <div class="titulo-proposta">
+            <h2>Nova proposta</h2>
+            <p>Os valores desta proposta não movimentam o estoque nem registram uma venda.</p>
+        </div>
+        {% if not clientes %}
+        <p>Cadastre um cliente antes de criar uma proposta.</p>
+        {% else %}
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-proposta-grid">
+                <div>
+                    <label for="cliente-proposta">Cliente</label>
+                    <select id="cliente-proposta" name="cliente_id" required>
+                        <option value="">Selecione o cliente</option>
+                        {% for cliente in clientes %}<option value="{{ cliente['id'] }}">{{ cliente['nome'] }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="validade-proposta">Válida até</label>
+                    <input id="validade-proposta" type="date" name="validade">
+                </div>
+                <div class="campo-proposta-inteiro">
+                    <label>Itens da proposta</label>
+                    <div class="itens-proposta" id="itens-proposta"></div>
+                    <button class="botao-proposta botao-secundario-proposta" type="button" id="adicionar-item-proposta">Adicionar item</button>
+                </div>
+                <div>
+                    <label for="prazo-entrega-proposta">Prazo de entrega/execução</label>
+                    <input id="prazo-entrega-proposta" name="prazo_entrega" maxlength="300" placeholder="Ex.: a combinar">
+                </div>
+                <div>
+                    <label for="condicoes-proposta">Condições comerciais</label>
+                    <input id="condicoes-proposta" name="condicoes" maxlength="2000" placeholder="Ex.: pagamento em 30 dias">
+                </div>
+                <div class="campo-proposta-inteiro">
+                    <label for="observacoes-proposta">Observações</label>
+                    <textarea id="observacoes-proposta" name="observacoes" maxlength="2000"></textarea>
+                </div>
+            </div>
+            <div class="acoes-proposta"><button type="submit">Salvar e abrir proposta</button></div>
+        </form>
+        {% endif %}
+    </section>
+
+    <section class="cartao-propostas">
+        <div class="titulo-proposta"><h2>Propostas cadastradas</h2><p>{{ propostas|length }} proposta(s)</p></div>
+        <div style="overflow-x:auto;">
+            <table class="tabela-propostas">
+                <thead><tr><th>Número</th><th>Data</th><th>Cliente</th><th>Validade</th><th>Valor</th><th>Situação</th><th>Ação</th></tr></thead>
+                <tbody>
+                {% for proposta in propostas %}
+                    <tr>
+                        <td>{{ proposta['numero'] }}</td><td>{{ proposta['criada_em']|data_br }}</td>
+                        <td>{{ proposta['cliente'] }}</td><td>{{ proposta['validade']|data_br if proposta['validade'] else '—' }}</td>
+                        <td>{{ proposta['valor_total']|moeda_br }}</td><td><span class="status-proposta">{{ proposta['situacao'] }}</span></td>
+                        <td><a class="botao-proposta" href="{{ url_for('visualizar_proposta', id=proposta['id']) }}">Abrir / imprimir</a></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="7" style="text-align:center;">Nenhuma proposta cadastrada.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+<template id="modelo-item-proposta">
+    <div class="item-proposta">
+        <select name="produto_id[]" aria-label="Produto do item">
+            <option value="">Item manual</option>
+            {% for produto in produtos %}<option value="{{ produto['id'] }}" data-nome="{{ produto['nome']|e }}" data-preco="{{ produto['preco_venda'] or 0 }}">{{ produto['nome'] }}</option>{% endfor %}
+        </select>
+        <input name="descricao[]" maxlength="200" placeholder="Descrição do produto/serviço" required>
+        <input name="quantidade[]" type="number" min="0.01" step="0.01" value="1" aria-label="Quantidade" required>
+        <input name="preco_unitario[]" inputmode="decimal" placeholder="Preço unitário" required>
+        <button type="button" aria-label="Remover item">×</button>
+    </div>
+</template>
+<script>
+(() => {
+    const lista = document.getElementById("itens-proposta");
+    const modelo = document.getElementById("modelo-item-proposta");
+    const adicionar = document.getElementById("adicionar-item-proposta");
+    if (!lista || !modelo || !adicionar) return;
+
+    function novoItem() {
+        const item = modelo.content.firstElementChild.cloneNode(true);
+        const produto = item.querySelector("select");
+        const descricao = item.querySelector('[name="descricao[]"]');
+        const preco = item.querySelector('[name="preco_unitario[]"]');
+        produto.addEventListener("change", () => {
+            const opcao = produto.selectedOptions[0];
+            if (!produto.value) return;
+            descricao.value = opcao.dataset.nome || descricao.value;
+            const numero = Number(opcao.dataset.preco);
+            if (Number.isFinite(numero)) preco.value = numero.toFixed(2).replace(".", ",");
+        });
+        item.querySelector("button").addEventListener("click", () => {
+            if (lista.children.length > 1) item.remove();
+            else {
+                produto.value = ""; descricao.value = "";
+                item.querySelector('[name="quantidade[]"]').value = "1";
+                preco.value = "";
+            }
+        });
+        lista.appendChild(item);
+    }
+    adicionar.addEventListener("click", novoItem);
+    novoItem();
+})();
+</script>
+{% endblock %}

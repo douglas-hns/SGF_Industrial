@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel Comercial | SGF Industrial</title>
+    <style>
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; padding:clamp(18px,3vw,46px); background:#F1F4F8; color:#17365D; font-family:Arial,sans-serif; }
+        .painel-tv { width:min(100%,1800px); margin:0 auto; }
+        .cabecalho-tv { display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:22px; padding:18px 22px; background:#C5D5E8; border-radius:8px; }
+        .cabecalho-tv h1 { margin:0 0 6px; color:#1E293B; font-size:clamp(24px,3vw,36px); }
+        .cabecalho-tv p { margin:0; color:#46566A; font-size:clamp(14px,1.4vw,18px); }
+        .controles-tv { display:flex; align-items:center; gap:10px; }
+        .mes-tv { padding:9px 13px; background:#E8EEF5; border-radius:6px; color:#17365D; font-size:14px; font-weight:700; }
+        .botao-tv { padding:10px 14px; border:0; border-radius:6px; background:#17365D; color:#fff; font-size:13px; font-weight:700; cursor:pointer; text-decoration:none; }
+        .botao-tv:hover { background:#245184; }
+        .indicadores-tv { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
+        .indicador-tv { min-width:0; padding:16px 18px; background:#fff; border:1px solid #DCE3EC; border-left:5px solid #64748B; border-radius:10px; box-shadow:0 3px 12px rgba(23,54,93,.05); }
+        .indicador-tv span { display:block; margin-bottom:8px; color:#64748B; font-size:clamp(12px,.9vw,15px); }
+        .indicador-tv strong { color:#17365D; font-size:clamp(17px,1.5vw,25px); overflow-wrap:anywhere; }
+        .indicador-vendas { background:#EFF6FF; border-left-color:#2563EB; }
+        .indicador-quantidade { background:#F5F3FF; border-left-color:#7C3AED; }
+        .indicador-ticket { background:#F0FDFA; border-left-color:#0F766E; }
+        .indicador-locacoes { background:#FFF7ED; border-left-color:#EA580C; }
+        .indicador-comercializado { background:#EEF2FF; border-left-color:#4F46E5; }
+        .indicador-locacoes-recebido { background:#ECFDF5; border-left-color:#16A34A; }
+        .indicador-tv strong span { display:inline; margin:0; color:inherit; font-size:inherit; }
+        .conteudo-tv { display:grid; grid-template-columns:minmax(0,2.1fr) minmax(310px,.9fr); gap:18px; align-items:stretch; }
+        .grafico-card,.estoque-card { min-width:0; padding:clamp(18px,2.5vw,30px); background:#fff; border:1px solid #DCE3EC; border-radius:12px; box-shadow:0 4px 18px rgba(23,54,93,.07); }
+        .grafico-titulo { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+        .grafico-titulo h2 { margin:0; color:#1E3A5F; font-size:clamp(20px,2vw,27px); }
+        .grafico-titulo span { color:#64748B; font-size:14px; }
+        .grafico-tv-scroll { width:100%; overflow-x:auto; }
+        .grafico-tv { min-width:680px; height:min(59vh,620px); min-height:360px; margin-top:20px; padding:16px 4px 0; display:grid; grid-template-columns:repeat(31,minmax(0,1fr)); gap:clamp(3px,.55vw,10px); align-items:stretch; border-bottom:1px solid #D5DFEA; }
+        .dia-tv { min-width:0; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:8px; }
+        .barras-tv { width:100%; height:calc(100% - 26px); display:flex; align-items:flex-end; justify-content:center; gap:clamp(2px,.25vw,5px); }
+        .barra-tv { width:min(42%,22px); min-height:3px; border-radius:5px 5px 0 0; transition:height .45s ease; }
+        .barra-venda-tv { background:#2563EB; }
+        .barra-locacao-tv { background:#EA580C; }
+        .rotulo-dia-tv { color:#475569; font-size:clamp(10px,.85vw,14px); }
+        .legenda-tv { display:flex; justify-content:center; flex-wrap:wrap; gap:26px; padding-top:20px; color:#334155; font-size:clamp(13px,1.15vw,17px); font-weight:600; }
+        .legenda-tv span { display:inline-flex; align-items:center; gap:9px; }
+        .amostra-tv { width:15px; height:15px; border-radius:4px; }
+        .atualizacao-tv { margin:16px 0 0; text-align:right; color:#64748B; font-size:12px; }
+        .estoque-card { display:flex; flex-direction:column; }
+        .estoque-cabecalho { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:14px; }
+        .estoque-cabecalho h2 { margin:0 0 5px; color:#1E3A5F; font-size:clamp(19px,1.8vw,25px); }
+        .estoque-cabecalho p { margin:0; color:#64748B; font-size:13px; }
+        .estoque-contagem { flex:none; padding:6px 9px; border-radius:14px; background:#E8EEF5; color:#17365D; font-size:11px; font-weight:700; }
+        .lista-estoque { min-height:300px; max-height:min(59vh,620px); overflow-y:auto; border-top:1px solid #D5DFEA; }
+        .item-estoque { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid #E2E8F0; }
+        .item-estoque:nth-child(even) { background:#F8FAFC; }
+        .item-produto { min-width:0; }
+        .item-produto strong { display:block; color:#26364A; font-size:14px; overflow-wrap:anywhere; }
+        .item-produto small { display:block; margin-top:4px; color:#718096; font-size:11px; }
+        .item-quantidade { flex:none; text-align:right; }
+        .item-quantidade strong { display:block; color:#17365D; font-size:17px; white-space:nowrap; }
+        .item-quantidade small { display:block; margin-top:4px; color:#237747; font-size:10px; font-weight:700; }
+        .item-quantidade .estoque-baixo-tv { color:#B45309; }
+        .estoque-vazio { margin:20px 0; color:#64748B; font-size:13px; text-align:center; }
+        @media(max-width:1100px) { .indicadores-tv { grid-template-columns:repeat(3,minmax(0,1fr)); } .conteudo-tv { grid-template-columns:1fr; } .grafico-tv { height:48vh; } .lista-estoque { max-height:40vh; } }
+        @media(max-width:650px) { .controles-tv { width:100%; } .indicadores-tv { grid-template-columns:repeat(2,minmax(0,1fr)); } .grafico-tv { min-width:700px; } }
+    </style>
+</head>
+<body>
+<main class="painel-tv" data-endpoint="{{ url_for('api_painel_comercial_tv') }}" data-mes-inicial="{{ mes_atual }}">
+    <header class="cabecalho-tv">
+        <div>
+            <h1>Painel Comercial</h1>
+            <p>Acompanhamento do mês atual · atualização automática</p>
+        </div>
+        <div class="controles-tv">
+            <span class="mes-tv" data-mes-tv></span>
+            <button class="botao-tv" type="button" data-tela-cheia>Ver em tela cheia</button>
+        </div>
+    </header>
+    <section class="indicadores-tv" aria-label="Indicadores de vendas e locações">
+        <div class="indicador-tv indicador-vendas"><span>Total vendido</span><strong data-total-vendas>R$ 0,00</strong></div>
+        <div class="indicador-tv indicador-quantidade"><span>Vendas registradas</span><strong data-quantidade-vendas>0</strong></div>
+        <div class="indicador-tv indicador-ticket"><span>Ticket médio</span><strong data-ticket-medio>R$ 0,00</strong></div>
+        <div class="indicador-tv indicador-locacoes"><span>Contratos de locação iniciados</span><strong><span data-quantidade-locacoes>0</span> · <span data-total-locacoes>R$ 0,00</span></strong></div>
+        <div class="indicador-tv indicador-comercializado"><span>Total comercializado</span><strong data-total-comercializado>R$ 0,00</strong></div>
+        <div class="indicador-tv indicador-locacoes-recebido"><span>Recebido das locações</span><strong data-recebido-locacoes>R$ 0,00</strong></div>
+    </section>
+    <div class="conteudo-tv">
+    <section class="grafico-card" aria-label="Gráfico diário de vendas e locações">
+        <div class="grafico-titulo">
+            <h2>Vendas e locações em tempo real</h2>
+            <span>Valores diários · <span data-mes-grafico></span></span>
+        </div>
+        <div class="grafico-tv-scroll">
+            <div class="grafico-tv" data-grafico-tv role="img" aria-label="Gráfico diário de vendas e locações"></div>
+        </div>
+        <div class="legenda-tv">
+            <span><i class="amostra-tv barra-venda-tv"></i>Vendas</span>
+            <span><i class="amostra-tv barra-locacao-tv"></i>Locações</span>
+        </div>
+        <p class="atualizacao-tv" data-status-tv>Carregando dados…</p>
+    </section>
+    <section class="estoque-card" aria-label="Produtos disponíveis em estoque">
+        <div class="estoque-cabecalho">
+            <div><h2>Estoque disponível</h2><p>Produtos que podem ser vendidos</p></div>
+            <span class="estoque-contagem" data-contagem-estoque>0 produtos</span>
+        </div>
+        <div class="lista-estoque" data-lista-estoque aria-live="polite"><p class="estoque-vazio">Carregando estoque…</p></div>
+    </section>
+    </div>
+</main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const painel = document.querySelector(".painel-tv");
+    const grafico = document.querySelector("[data-grafico-tv]");
+    const status = document.querySelector("[data-status-tv]");
+    const rotuloMes = document.querySelector("[data-mes-tv]");
+    const rotuloMesGrafico = document.querySelector("[data-mes-grafico]");
+    const listaEstoque = document.querySelector("[data-lista-estoque]");
+    const contagemEstoque = document.querySelector("[data-contagem-estoque]");
+    const botaoTelaCheia = document.querySelector("[data-tela-cheia]");
+    const moeda = new Intl.NumberFormat("pt-BR", { style:"currency", currency:"BRL" });
+    let carregando = false;
+
+    function mesAtual() {
+        const hoje = new Date();
+        return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function mostrarMes(mes) {
+        const [ano, numeroMes] = mes.split("-").map(Number);
+        const nomeMes = new Intl.DateTimeFormat("pt-BR", { month:"long", year:"numeric" }).format(new Date(ano, numeroMes - 1, 1));
+        rotuloMes.textContent = nomeMes;
+        rotuloMesGrafico.textContent = nomeMes;
+    }
+
+    function mostrarEstoque(produtos) {
+        listaEstoque.replaceChildren();
+        contagemEstoque.textContent = `${produtos.length} ${produtos.length === 1 ? "produto" : "produtos"}`;
+        if (!produtos.length) {
+            const vazio = document.createElement("p");
+            vazio.className = "estoque-vazio";
+            vazio.textContent = "Nenhum produto disponível em estoque.";
+            listaEstoque.appendChild(vazio);
+            return;
+        }
+        produtos.forEach(function (produto) {
+            const linha = document.createElement("div");
+            linha.className = "item-estoque";
+            const detalhes = document.createElement("div");
+            detalhes.className = "item-produto";
+            const nome = document.createElement("strong");
+            nome.textContent = produto.nome;
+            const categoria = document.createElement("small");
+            categoria.textContent = [produto.codigo, produto.categoria].filter(Boolean).join(" · ") || "Produto";
+            detalhes.append(nome, categoria);
+            const quantidade = document.createElement("div");
+            quantidade.className = "item-quantidade";
+            const unidades = document.createElement("strong");
+            unidades.textContent = `${produto.quantidade_estoque} un.`;
+            const situacao = document.createElement("small");
+            const estoqueBaixo = produto.quantidade_estoque <= produto.estoque_minimo;
+            situacao.className = estoqueBaixo ? "estoque-baixo-tv" : "";
+            situacao.textContent = estoqueBaixo ? "Estoque baixo" : "Disponível";
+            quantidade.append(unidades, situacao);
+            linha.append(detalhes, quantidade);
+            listaEstoque.appendChild(linha);
+        });
+    }
+
+    async function atualizar() {
+        if (carregando) return;
+        carregando = true;
+        const mes = mesAtual();
+        mostrarMes(mes);
+        try {
+            const resposta = await fetch(`${painel.dataset.endpoint}?mes=${encodeURIComponent(mes)}`, { cache:"no-store" });
+            const dados = await resposta.json();
+            if (!resposta.ok) throw new Error(dados.erro || "Não foi possível atualizar o painel.");
+            document.querySelector("[data-total-vendas]").textContent = moeda.format(dados.total_vendas);
+            document.querySelector("[data-quantidade-vendas]").textContent = dados.quantidade_vendas;
+            document.querySelector("[data-ticket-medio]").textContent = moeda.format(dados.ticket_medio);
+            document.querySelector("[data-quantidade-locacoes]").textContent = dados.quantidade_locacoes;
+            document.querySelector("[data-total-locacoes]").textContent = moeda.format(dados.total_locacoes);
+            document.querySelector("[data-total-comercializado]").textContent = moeda.format(dados.total_comercializado);
+            document.querySelector("[data-recebido-locacoes]").textContent = moeda.format(dados.recebido_locacoes);
+            mostrarEstoque(dados.estoque || []);
+            const maiorValor = Math.max(...dados.dias.flatMap(item => [item.vendas, item.locacoes]), 0);
+            grafico.replaceChildren();
+            grafico.style.gridTemplateColumns = `repeat(${dados.dias.length}, minmax(0, 1fr))`;
+            dados.dias.forEach(function (item) {
+                const coluna = document.createElement("div");
+                coluna.className = "dia-tv";
+                const barras = document.createElement("div");
+                barras.className = "barras-tv";
+                [["barra-venda-tv", item.vendas, "Vendas", item.quantidade_vendas], ["barra-locacao-tv", item.locacoes, "Locações", item.quantidade_locacoes]].forEach(function (serie) {
+                    const barra = document.createElement("div");
+                    barra.className = `barra-tv ${serie[0]}`;
+                    barra.style.height = maiorValor > 0 && serie[1] > 0 ? `${Math.max(4, serie[1] / maiorValor * 100)}%` : "2px";
+                    barra.title = `${String(item.dia).padStart(2, "0")} · ${serie[2]}: ${moeda.format(serie[1])} (${serie[3]})`;
+                    barras.appendChild(barra);
+                });
+                const dia = document.createElement("span");
+                dia.className = "rotulo-dia-tv";
+                dia.textContent = item.dia;
+                coluna.append(barras, dia);
+                grafico.appendChild(coluna);
+            });
+            status.textContent = `Atualizado às ${new Intl.DateTimeFormat("pt-BR", { hour:"2-digit", minute:"2-digit", second:"2-digit" }).format(new Date())} · Atualização automática a cada 30 segundos`;
+        } catch (erro) {
+            status.textContent = `${erro.message} Tentaremos novamente em 30 segundos.`;
+        } finally {
+            carregando = false;
+        }
+    }
+
+    botaoTelaCheia.addEventListener("click", async function () {
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await document.documentElement.requestFullscreen();
+        } catch (erro) {
+            status.textContent = "Use F11 no navegador para abrir em tela cheia.";
+        }
+    });
+    document.addEventListener("fullscreenchange", function () {
+        botaoTelaCheia.textContent = document.fullscreenElement ? "Sair da tela cheia" : "Ver em tela cheia";
+    });
+
+    atualizar();
+    window.setInterval(atualizar, 30000);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+{% extends "base.html" %}
+{% block titulo %}Acessos ao sistema - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+.acessos-container { width:100%; }
+.topo-acessos { background:#C5D5E8; padding:14px 18px; border-radius:6px; margin-bottom:18px; }
+.topo-acessos h1 { margin:0 0 4px; color:#1E293B; font-size:22px; font-weight:600; }
+.topo-acessos p { margin:0; color:#46566A; font-size:14px; }
+.card-acessos { background:#fff; border:1px solid #DCE3EC; border-radius:12px; padding:22px; margin-bottom:18px; box-shadow:0 4px 14px rgba(23,54,93,.05); }
+.titulo-secao { background:#E8EEF5; border-radius:5px; padding:12px 15px; margin-bottom:18px; }
+.titulo-secao h2 { color:#1E3A5F; margin:0 0 4px; font-size:19px; }
+.titulo-secao p { color:#718096; margin:0; font-size:13px; }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 18px; }
+.campo label { display:block; color:#34465B; font-size:13px; font-weight:bold; margin-bottom:6px; }
+.campo input,.campo select { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-radius:6px; }
+.mostrar-senha { display:flex; align-items:center; gap:7px; margin-top:8px; color:#526274; font-size:12px; font-weight:normal; cursor:pointer; }
+.mostrar-senha input { width:auto; margin:0; }
+.permissoes { grid-column:1/-1; display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:8px; padding:13px; background:#F4F7FB; border:1px solid #DCE3EC; border-radius:8px; }
+.horario-cadastro { grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; width:100%; max-width:none; padding:12px 14px; background:#F4F7FB; border:1px solid #DCE3EC; border-radius:8px; }
+.horario-cadastro h3 { margin:0; color:#1E3A5F; font-size:15px; white-space:nowrap; }
+.horario-cadastro p { flex:1 1 260px; margin:0; color:#718096; font-size:12px; }
+.horario-cadastro fieldset { display:flex; align-items:center; gap:12px; width:100%; min-width:0; border:0; padding:0; margin:0; }
+.controle-horario { display:flex; align-items:center; gap:8px; color:#334155; font-size:13px; font-weight:600; }
+.controle-horario input,.dias-cadastro input { width:auto; margin:0; }
+.dias-cadastro { display:flex; flex:1 1 auto; flex-wrap:nowrap; gap:5px; margin:0; }
+.dias-cadastro label { display:flex; align-items:center; gap:5px; padding:6px 7px; background:#fff; border:1px solid #DCE3EC; border-radius:6px; color:#334155; font-size:11px; white-space:nowrap; }
+.horas-cadastro { display:grid; flex:0 0 auto; grid-template-columns:repeat(2,125px); gap:8px; }
+.horas-cadastro label { display:block; color:#34465B; font-size:11px; font-weight:600; }
+.horas-cadastro input { width:100%; margin-top:4px; padding:6px 8px; border:1px solid #B8CADD; border-radius:6px; }
+.permissoes label,.status-login { display:flex; align-items:center; gap:8px; color:#334155; font-size:13px; }
+.permissoes input,.status-login input { width:auto; }
+.acoes { grid-column:1/-1; }
+button { background:#17365D; color:#fff; border:0; padding:9px 15px; border-radius:6px; font-weight:600; cursor:pointer; }
+.acoes .botao-cancelar { display:inline-block; margin-left:10px; padding:9px 15px; background:#17365D; color:#FFFFFF; border:0; border-radius:6px; font-size:13px; font-weight:600; text-decoration:none; vertical-align:middle; }
+.acoes .botao-cancelar:hover { background:#245184; }
+.tabela-container { overflow-x:auto; }
+table { width:100%; max-width:none; min-width:950px; table-layout:fixed; border-collapse:collapse; }
+th:nth-child(1),td:nth-child(1) { width:17%; }
+th:nth-child(2),td:nth-child(2) { width:20%; }
+th:nth-child(3),td:nth-child(3) { width:31%; }
+th:nth-child(4),td:nth-child(4) { width:11%; }
+th:nth-child(5),td:nth-child(5) { width:21%; }
+th { background:#DCE7F3; color:#17365D; text-align:left; padding:11px; border:1px solid #B8CADD; font-size:13px; }
+td { vertical-align:top; padding:11px; border:1px solid #D5DFEA; color:#334155; font-size:13px; }
+tbody tr:nth-child(even) { background:#F4F7FB; }
+.permissoes-tabela { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px 10px; margin-bottom:10px; }
+.permissoes-tabela label { display:flex; align-items:center; gap:5px; color:#334155; font-size:12px; line-height:1.25; }
+.permissoes-resumo { display:flex; align-items:center; flex-wrap:wrap; gap:5px; min-width:0; color:#34465B; font-size:11px; }
+.badge-area { display:inline-block; padding:3px 6px; border-radius:14px; background:#E8EEF5; color:#17365D; font-size:10px; font-weight:600; }
+.horario-resumo { color:#334155; font-size:11px; line-height:1.5; }
+.acoes-conta { display:flex; align-items:center; flex-wrap:wrap; gap:5px; white-space:normal; }
+.editar-colaborador { display:inline-block; padding:7px 9px; background:#2474B8; color:#FFFFFF; border:1px solid #2474B8; border-radius:6px; font-size:10px; font-weight:700; text-decoration:none; white-space:nowrap; box-shadow:0 2px 6px rgba(36,116,184,.22); }
+.editar-colaborador:hover { background:#175A94; border-color:#175A94; }
+.vincular-rh { display:inline-block; padding:7px 8px; background:#E8EEF5; color:#17365D; border:1px solid #B8CADD; border-radius:6px; font-size:10px; font-weight:700; text-decoration:none; white-space:nowrap; }
+.vincular-rh:hover { background:#DCE7F3; }
+.badge-login { display:inline-block; padding:4px 7px; border-radius:14px; background:#E5F5EC; color:#237747; font-size:11px; font-weight:bold; white-space:nowrap; }
+.badge-login-inativo { background:#EEF1F5; color:#64748B; }
+.filtro-historico { display:flex; align-items:end; flex-wrap:wrap; gap:12px; margin-bottom:16px; }
+.filtro-historico label { display:flex; flex-direction:column; gap:6px; color:#34465B; font-size:12px; font-weight:600; }
+.filtro-historico input { padding:8px 10px; border:1px solid #B8CADD; border-radius:6px; }
+.filtro-historico a { padding:9px 12px; color:#17365D; background:#E8EEF5; border-radius:6px; text-decoration:none; font-size:12px; font-weight:600; }
+.estado-sessao { color:#237747; font-weight:600; }
+.observacao-sessao { display:block; margin-top:3px; color:#718096; font-size:11px; }
+.tabela-historico { max-width:none; min-width:950px !important; }
+.tabela-historico th:nth-child(1),.tabela-historico td:nth-child(1) { width:30%; }
+.tabela-historico th:nth-child(2),.tabela-historico td:nth-child(2) { width:22%; }
+.tabela-historico th:nth-child(3),.tabela-historico td:nth-child(3) { width:28%; }
+.tabela-historico th:nth-child(4),.tabela-historico td:nth-child(4) { width:20%; }
+.tabela-usuarios { width:100%; min-width:0; table-layout:fixed; }
+.tabela-usuarios th:nth-child(1),.tabela-usuarios td:nth-child(1) { width:14%; }
+.tabela-usuarios th:nth-child(2),.tabela-usuarios td:nth-child(2) { width:17%; }
+.tabela-usuarios th:nth-child(3),.tabela-usuarios td:nth-child(3) { width:22%; }
+.tabela-usuarios th:nth-child(4),.tabela-usuarios td:nth-child(4) { width:18%; }
+.tabela-usuarios th:nth-child(5),.tabela-usuarios td:nth-child(5) { width:9%; }
+.tabela-usuarios th:nth-child(6),.tabela-usuarios td:nth-child(6) { width:20%; }
+.tabela-usuarios td { overflow-wrap:anywhere; }
+.tabela-usuarios .editar-colaborador,.tabela-usuarios .vincular-rh { padding:6px 7px; font-size:9px; }
+.form-excluir-login { margin-top:12px; }
+.botao-excluir-login { background:#DC3545; padding:9px 15px; }
+.botao-excluir-login:hover { background:#B02A37; }
+.ordenar-tabela { color:inherit; text-decoration:none; display:inline-flex; align-items:center; gap:5px; }
+.ordenar-tabela:hover { text-decoration:underline; }
+.paginacao-historico { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:14px; color:#526274; font-size:12px; }
+.paginacao-historico a { padding:7px 11px; background:#E8EEF5; color:#17365D; border-radius:6px; text-decoration:none; font-weight:600; }
+.paginacao-historico a[aria-disabled="true"] { opacity:.45; pointer-events:none; }
+@media(max-width:900px) { .horario-cadastro fieldset { flex-wrap:wrap; } .dias-cadastro { flex-wrap:wrap; } }
+@media(max-width:650px) { .form-grid { grid-template-columns:1fr; } .permissoes,.acoes { grid-column:auto; } .horas-cadastro { grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="acessos-container">
+    <div class="topo-acessos">
+        <h1>Acessos ao sistema</h1>
+        <p>Crie logins e escolha as áreas permitidas. O vínculo com Recursos Humanos pode ser feito depois.</p>
+    </div>
+
+    <div class="card-acessos">
+        <div class="titulo-secao">
+            <h2>{% if usuario_editar %}Editar usuário do sistema{% else %}Criar usuário do sistema{% endif %}</h2>
+            <p>{% if usuario_editar %}Altere o nome, os acessos e os horários nesta mesma tela.{% else %}Cadastre o login, escolha as áreas liberadas e defina os horários permitidos.{% endif %}</p>
+        </div>
+        <form method="POST" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="acao" value="{% if usuario_editar %}atualizar_acesso{% else %}criar_acesso{% endif %}">
+            {% if usuario_editar %}<input type="hidden" name="usuario_id" value="{{ usuario_editar['id'] }}">{% endif %}
+            <div class="campo">
+                <label for="nome_usuario">Nome do colaborador</label>
+                <input id="nome_usuario" name="{% if usuario_editar %}nome_usuario{% else %}nome{% endif %}" type="text" maxlength="120" value="{{ usuario_editar['nome'] if usuario_editar else '' }}" required>
+            </div>
+            <div class="campo">
+                <label for="email_login">E-mail de login</label>
+                <input id="email_login" name="email" type="email" maxlength="254" value="{{ usuario_editar['email'] if usuario_editar else '' }}" {% if usuario_editar %}readonly{% else %}required{% endif %}>
+            </div>
+            {% if not usuario_editar %}
+            <div class="campo">
+                <label for="senha_login">Senha temporária para o primeiro acesso</label>
+                <input id="senha_login" name="senha" type="password" minlength="10" autocomplete="new-password" required>
+                <small style="color:#718096;">O colaborador terá que criar uma senha pessoal ao entrar pela primeira vez.</small>
+                <label class="mostrar-senha" for="mostrar_senha_login">
+                    <input id="mostrar_senha_login" type="checkbox">
+                    Mostrar senha
+                </label>
+            </div>
+            {% else %}
+            <div class="campo">
+                <label for="nova_senha_login">Nova senha temporária (opcional)</label>
+                <input id="nova_senha_login" name="nova_senha" type="password" minlength="10" autocomplete="new-password" placeholder="Deixe vazio para manter a senha atual">
+                <small style="color:#718096;">Se redefinir, o colaborador deverá criar uma nova senha pessoal no próximo acesso.</small>
+                <label class="mostrar-senha" for="mostrar_nova_senha">
+                    <input id="mostrar_nova_senha" type="checkbox">
+                    Mostrar nova senha
+                </label>
+            </div>
+            {% endif %}
+            <div class="permissoes">
+                {% for chave, nome in modulos_acesso.items() %}
+                <label><input type="checkbox" name="modulos" value="{{ chave }}" {% if usuario_editar and chave in acessos_editar %}checked{% endif %}> {{ nome }}</label>
+                {% endfor %}
+            </div>
+            <div class="horario-cadastro">
+                <h3>Horário de uso do sistema</h3>
+                <p>Sem restrição, o login poderá ser usado em qualquer dia e horário.</p>
+                <label class="controle-horario">
+                    <input id="horario_restrito_form" type="checkbox" name="horario_restrito" value="1" {% if usuario_editar and horario_restrito_edicao %}checked{% endif %}>
+                    Definir dias e horários permitidos
+                </label>
+                <fieldset id="campos_horario_form" {% if not (usuario_editar and horario_restrito_edicao) %}disabled{% endif %}>
+                    <div class="dias-cadastro">
+                        {% for dia, nome in [(1,'Segunda'),(2,'Terça'),(3,'Quarta'),(4,'Quinta'),(5,'Sexta'),(6,'Sábado'),(7,'Domingo')] %}
+                        <label><input type="checkbox" name="dias_semana" value="{{ dia }}" {% if usuario_editar and dia in dias_editar %}checked{% endif %}>{{ nome }}</label>
+                        {% endfor %}
+                    </div>
+                    <div class="horas-cadastro">
+                        <label>Início do acesso<input type="time" name="hora_inicio" value="{{ hora_inicio_edicao if usuario_editar else '08:00' }}" required></label>
+                        <label>Fim do acesso<input type="time" name="hora_fim" value="{{ hora_fim_edicao if usuario_editar else '18:00' }}" required></label>
+                    </div>
+                </fieldset>
+            </div>
+            <div class="acoes">
+                <button type="submit">{% if usuario_editar %}Salvar alterações{% else %}Criar login e salvar acessos{% endif %}</button>
+                {% if usuario_editar %}<a class="botao-cancelar" href="{{ url_for('rh_acessos') }}">Cancelar edição</a>{% endif %}
+            </div>
+        </form>
+        {% if usuario_editar %}
+        <form method="POST" class="form-excluir-login" onsubmit="return confirm('Excluir permanentemente o login de {{ usuario_editar['nome']|e }}? O cadastro do colaborador e o histórico de acessos serão preservados.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="acao" value="excluir_acesso">
+            <input type="hidden" name="usuario_id" value="{{ usuario_editar['id'] }}">
+            <button class="botao-excluir-login" type="submit">Excluir usuário do sistema</button>
+        </form>
+        {% endif %}
+        {% if usuario_editar and usuario_editar['colaborador_id'] %}
+            <a class="editar-colaborador" style="margin-top:12px;" href="{{ url_for('editar_colaborador', id=usuario_editar['colaborador_id']) }}">Editar os demais dados do colaborador no RH</a>
+        {% endif %}
+    </div>
+
+    <div class="card-acessos">
+        <div class="titulo-secao">
+            <h2>Usuários cadastrados</h2>
+            <p>Confira as áreas liberadas, a situação do login e edite quando precisar.</p>
+        </div>
+        <div class="tabela-container">
+            <table class="tabela-usuarios">
+                <thead><tr><th>Usuário</th><th>E-mail</th><th>Acessos</th><th>Horário permitido</th><th>Situação</th><th>Ação</th></tr></thead>
+                <tbody>
+                    {% for conta in contas %}
+                    <tr>
+                        <td>{{ conta['nome'] }}{% if conta['colaborador_id'] and conta['situacao_colaborador'] != 'Ativo' %}<br><small>Colaborador inativo: login bloqueado</small>{% endif %}</td>
+                        <td style="overflow-wrap:anywhere;">{{ conta['email'] }}</td>
+                        <td>
+                            <div class="permissoes-resumo">
+                                {% if acessos_por_usuario[conta['id']] %}
+                                    {% for chave, nome in modulos_acesso.items() %}
+                                        {% if chave in acessos_por_usuario[conta['id']] %}<span class="badge-area">{{ nome }}</span>{% endif %}
+                                    {% endfor %}
+                                {% else %}
+                                    <span>Nenhuma área liberada</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td><div class="horario-resumo">{{ horarios_por_usuario[conta['id']] }}</div></td>
+                        <td><span class="badge-login {% if not conta['ativo'] %}badge-login-inativo{% endif %}">{% if conta['ativo'] %}Ativo{% else %}Inativo{% endif %}</span></td>
+                        <td>
+                            <div class="acoes-conta">
+                                <a class="editar-colaborador" href="{{ url_for('rh_acessos', editar=conta['id']) }}">Editar acesso</a>
+                                {% if not conta['colaborador_id'] and conta['ativo'] %}
+                                <a class="vincular-rh" href="{{ url_for('recursos_humanos', secao='colaboradores', usuario_id=conta['id']) }}">Vincular RH</a>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" style="text-align:center;">Não há outros usuários para listar. Crie um login no formulário acima para que apareça aqui.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card-acessos">
+        <div class="titulo-secao">
+            <h2>Histórico de acessos</h2>
+            <p>Veja quando cada pessoa entrou e saiu do sistema. Se a sessão ainda estiver aberta, mostramos a última atividade registrada.</p>
+        </div>
+        <form method="GET" class="filtro-historico">
+            <label for="data_acesso">Data do acesso
+                <input id="data_acesso" name="data_acesso" type="date" value="{{ data_acesso }}">
+            </label>
+            <button type="submit">Consultar</button>
+            {% if data_acesso %}<a href="{{ url_for('rh_acessos') }}">Mostrar recentes</a>{% endif %}
+        </form>
+        <div class="tabela-container">
+            <table class="tabela-historico">
+                <thead><tr>
+                    <th><a class="ordenar-tabela" href="{{ url_for('rh_acessos', data_acesso=data_acesso, ordenar='usuario_nome', direcao='asc' if ordenar_historico != 'usuario_nome' or direcao_historico == 'desc' else 'desc', pagina=1) }}">Colaborador {% if ordenar_historico == 'usuario_nome' %}{{ '▲' if direcao_historico == 'asc' else '▼' }}{% endif %}</a></th>
+                    <th><a class="ordenar-tabela" href="{{ url_for('rh_acessos', data_acesso=data_acesso, ordenar='inicio_em', direcao='asc' if ordenar_historico != 'inicio_em' or direcao_historico == 'desc' else 'desc', pagina=1) }}">Entrada {% if ordenar_historico == 'inicio_em' %}{{ '▲' if direcao_historico == 'asc' else '▼' }}{% endif %}</a></th>
+                    <th><a class="ordenar-tabela" href="{{ url_for('rh_acessos', data_acesso=data_acesso, ordenar='fim_em', direcao='asc' if ordenar_historico != 'fim_em' or direcao_historico == 'desc' else 'desc', pagina=1) }}">Saída / atividade {% if ordenar_historico == 'fim_em' %}{{ '▲' if direcao_historico == 'asc' else '▼' }}{% endif %}</a></th>
+                    <th>Situação</th>
+                </tr></thead>
+                <tbody>
+                    {% for acesso in historico_sessoes %}
+                    <tr>
+                        <td>{{ acesso['usuario_nome'] or 'Usuário removido' }}</td>
+                        <td>{{ acesso['inicio_em']|data_hora_br }}</td>
+                        <td>
+                            {% if acesso['fim_em'] %}{{ acesso['fim_em']|data_hora_br }}
+                            {% else %}<span class="estado-sessao">Sessão aberta</span><span class="observacao-sessao">Última atividade: {{ acesso['ultima_atividade']|data_hora_br }}</span>{% endif %}
+                        </td>
+                        <td>{{ acesso['motivo_fim'] or 'Em andamento' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" style="text-align:center;">Nenhum acesso encontrado para esta consulta.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if total_paginas_historico > 1 %}
+        <div class="paginacao-historico">
+            <a href="{{ url_for('rh_acessos', data_acesso=data_acesso, ordenar=ordenar_historico, direcao=direcao_historico, pagina=pagina_historico - 1) }}" {% if pagina_historico <= 1 %}aria-disabled="true"{% endif %}>Página anterior</a>
+            <span>Exibindo {{ (pagina_historico - 1) * 15 + 1 }}–{{ [pagina_historico * 15, total_historico]|min }} de {{ total_historico }} acessos · Página {{ pagina_historico }} de {{ total_paginas_historico }}</span>
+            <a href="{{ url_for('rh_acessos', data_acesso=data_acesso, ordenar=ordenar_historico, direcao=direcao_historico, pagina=pagina_historico + 1) }}" {% if pagina_historico >= total_paginas_historico %}aria-disabled="true"{% endif %}>Próxima página</a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const senha = document.getElementById("senha_login");
+    const mostrarSenha = document.getElementById("mostrar_senha_login");
+    if (senha && mostrarSenha) {
+        mostrarSenha.addEventListener("change", function () {
+            senha.type = mostrarSenha.checked ? "text" : "password";
+        });
+    }
+    const novaSenha = document.getElementById("nova_senha_login");
+    const mostrarNovaSenha = document.getElementById("mostrar_nova_senha");
+    if (novaSenha && mostrarNovaSenha) {
+        mostrarNovaSenha.addEventListener("change", function () {
+            novaSenha.type = mostrarNovaSenha.checked ? "text" : "password";
+        });
+    }
+    const controleHorario = document.getElementById("horario_restrito_form");
+    const camposHorario = document.getElementById("campos_horario_form");
+    if (controleHorario && camposHorario) {
+        controleHorario.addEventListener("change", function () {
+            camposHorario.disabled = !controleHorario.checked;
+        });
+    }
+});
+</script>
+{% endblock %}

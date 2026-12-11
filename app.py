@@ -1,9 +1,17 @@
 from flask import Flask, render_template, render_template_string, request, redirect, url_for, session, send_file, jsonify
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 from pathlib import Path
 from banco import conectar, criar_tabelas
 from excel_exportacao import construir_planilha_excel
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
+try:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    try:
+        FUSO_SGF = ZoneInfo("America/Sao_Paulo")
+    except ZoneInfoNotFoundError:
+        FUSO_SGF = timezone(timedelta(hours=-3), "BRT")
+except ImportError:
+    FUSO_SGF = timezone(timedelta(hours=-3), "BRT")
 
 app = Flask(__name__)
 
@@ -37,10 +45,60 @@ def formatar_mes_br(valor):
         return valor
 
 
+def agora_sgf():
+    return datetime.now(FUSO_SGF)
+
+
+def formatar_data_hora_br(valor):
+    if not valor:
+        return "—"
+    try:
+        instante = datetime.fromisoformat(str(valor))
+        if instante.tzinfo is None:
+            instante = instante.replace(tzinfo=FUSO_SGF)
+        return instante.astimezone(FUSO_SGF).strftime("%d/%m/%Y %H:%M")
+    except (TypeError, ValueError):
+        return valor
+
+
+def horario_usuario_permitido(conexao, usuario_id, instante=None):
+    instante = instante or agora_sgf()
+    horarios = conexao.execute("""
+        SELECT dia_semana, hora_inicio, hora_fim
+        FROM usuario_horarios WHERE usuario_id = ?
+    """, (usuario_id,)).fetchall()
+    if not horarios:
+        return True, None
+
+    hora_atual = instante.strftime("%H:%M")
+    for horario in horarios:
+        if (
+            horario["dia_semana"] == instante.isoweekday()
+            and horario["hora_inicio"] <= hora_atual < horario["hora_fim"]
+        ):
+            return True, None
+
+    fim_programado = None
+    for horario in horarios:
+        if (
+            horario["dia_semana"] == instante.isoweekday()
+            and hora_atual >= horario["hora_fim"]
+        ):
+            hora_fim = datetime.strptime(
+                horario["hora_fim"], "%H:%M"
+            ).time()
+            fim_programado = datetime.combine(
+                instante.date(), hora_fim, tzinfo=FUSO_SGF
+            )
+            break
+    return False, fim_programado
+
+
 app.jinja_env.filters["numero_br"] = formatar_numero_br
 app.jinja_env.filters["moeda_br"] = formatar_moeda_br
 app.jinja_env.filters["data_br"] = formatar_data_br
 app.jinja_env.filters["mes_br"] = formatar_mes_br
+app.jinja_env.filters["data_hora_br"] = formatar_data_hora_br
 
 app.secret_key = (
     Path.home() / ".sgf_industrial_secret_key"
@@ -48,6 +106,57 @@ app.secret_key = (
 
 # Prepara o banco de dados
 criar_tabelas()
+
+
+MODULOS_ACESSO = {
+    "visao_geral": "Visão geral",
+    "comercial": "Comercial",
+    "painel_tv": "Modo TV Comercial",
+    "estoque_consulta": "Consulta de estoque",
+    "logistica": "Logística",
+    "rh": "Recursos Humanos",
+    "financeiro": "Financeiro",
+}
+
+ENDPOINTS_POR_MODULO = {
+    "visao_geral": {"inicio", "api_dashboard_vendas"},
+    "comercial": {
+        "clientes", "editar_cliente", "excluir_cliente", "vendas",
+        "locacoes", "devolver_locacao", "api_dashboard_vendas",
+        "propostas", "visualizar_proposta", "atualizar_situacao_proposta",
+    },
+    "painel_tv": {"painel_comercial_tv", "api_painel_comercial_tv"},
+    "estoque_consulta": {"estoque_consulta"},
+    "logistica": {
+        "equipamentos", "editar_equipamento", "excluir_equipamento",
+        "calibracoes", "editar_calibracao", "imprimir_calibracao",
+        "produtos", "movimentacoes_estoque",
+    },
+    "rh": {
+        "recursos_humanos", "editar_colaborador", "rh_acessos",
+        "rh_acessos_editar",
+    },
+    "financeiro": {
+        "contas_receber", "contas_pagar", "pagar_conta", "receber_conta",
+        "fechamento_mensal", "fechamento_anual", "fluxo_caixa",
+    },
+}
+
+
+def modulos_do_perfil(perfil):
+    if perfil in ("Proprietario", "Financeiro"):
+        return set(MODULOS_ACESSO)
+    if perfil == "Logistica":
+        return {"logistica"}
+    if perfil == "Comercial":
+        return {"comercial", "estoque_consulta", "visao_geral"}
+    return set()
+
+
+def exigir_proprietario():
+    if session.get("perfil") != "Proprietario":
+        return "Somente o administrador do sistema pode alterar acessos.", 403
+    return None
 
 
 # ==========================================
@@ -70,54 +179,165 @@ def proteger_paginas():
         return redirect(url_for("login"))
 
     conexao = conectar()
+    agora = agora_sgf()
+    agora_texto = agora.isoformat(timespec="seconds")
+    usuario_sessao_id = session.get("usuario_sessao_id")
+    bloqueio_horario = False
 
     try:
         usuario = conexao.execute("""
-            SELECT id, nome, perfil
+            SELECT id, nome, perfil, colaborador_id,
+                   acesso_personalizado, deve_alterar_senha
             FROM usuarios
-            WHERE id = ?
-              AND empresa_id = ?
-              AND ativo = 1
+            WHERE id = ? AND empresa_id = ? AND ativo = 1
         """, (usuario_id, empresa_id)).fetchone()
-    finally:
-        conexao.close()
 
-    # Bloqueia usuarios removidos ou desativados
-    if usuario is None:
-        session.clear()
-        return redirect(url_for("login"))
+        if usuario is None:
+            if usuario_sessao_id:
+                conexao.execute("""
+                    UPDATE usuario_sessoes
+                    SET fim_em = ?, motivo_fim = 'Login desativado ou removido'
+                    WHERE id = ? AND usuario_id = ? AND fim_em IS NULL
+                """, (agora_texto, usuario_sessao_id, usuario_id))
+                conexao.commit()
+            conexao.close()
+            session.clear()
+            return redirect(url_for("login"))
+
+        if usuario["colaborador_id"]:
+            colaborador = conexao.execute("""
+                SELECT situacao FROM colaboradores
+                WHERE id = ? AND empresa_id = ?
+            """, (usuario["colaborador_id"], empresa_id)).fetchone()
+            if colaborador is None or colaborador["situacao"] != "Ativo":
+                conexao.execute("""
+                    UPDATE usuario_sessoes
+                    SET fim_em = ?, motivo_fim = 'Colaborador inativo'
+                    WHERE usuario_id = ? AND fim_em IS NULL
+                """, (agora_texto, usuario_id))
+                conexao.commit()
+                conexao.close()
+                session.clear()
+                return redirect(url_for("login"))
+
+        permitido, fim_programado = horario_usuario_permitido(
+            conexao, usuario_id, agora
+        )
+        sessao_atual = None
+        if usuario_sessao_id:
+            sessao_atual = conexao.execute("""
+                SELECT id, ultima_atividade FROM usuario_sessoes
+                WHERE id = ? AND usuario_id = ? AND fim_em IS NULL
+            """, (usuario_sessao_id, usuario_id)).fetchone()
+            if sessao_atual is None:
+                sessao_encerrada = conexao.execute("""
+                    SELECT id FROM usuario_sessoes
+                    WHERE id = ? AND usuario_id = ? AND fim_em IS NOT NULL
+                """, (usuario_sessao_id, usuario_id)).fetchone()
+                if sessao_encerrada:
+                    conexao.close()
+                    session.clear()
+                    return redirect(url_for("login"))
+
+        if not permitido:
+            if sessao_atual:
+                fim_sessao = (
+                    fim_programado.isoformat(timespec="seconds")
+                    if fim_programado else sessao_atual["ultima_atividade"]
+                )
+                motivo = (
+                    'Fim do horário permitido' if fim_programado
+                    else 'Acesso fora dos dias ou horários permitidos'
+                )
+                conexao.execute("""
+                    UPDATE usuario_sessoes SET fim_em = ?, motivo_fim = ?
+                    WHERE id = ? AND fim_em IS NULL
+                """, (fim_sessao, motivo, usuario_sessao_id))
+                conexao.commit()
+            conexao.close()
+            session.clear()
+            return redirect(url_for("login", horario=1))
+
+        if sessao_atual is None:
+            conexao.execute("""
+                UPDATE usuario_sessoes
+                SET fim_em = ultima_atividade,
+                    motivo_fim = 'Sessão anterior encerrada sem logout'
+                WHERE usuario_id = ? AND fim_em IS NULL
+            """, (usuario_id,))
+            cursor_sessao = conexao.execute("""
+                INSERT INTO usuario_sessoes (
+                    usuario_id, empresa_id, usuario_nome,
+                    inicio_em, ultima_atividade
+                ) VALUES (?, ?, ?, ?, ?)
+            """, (
+                usuario_id, empresa_id, usuario["nome"],
+                agora_texto, agora_texto
+            ))
+            usuario_sessao_id = cursor_sessao.lastrowid
+            session["usuario_sessao_id"] = usuario_sessao_id
+            conexao.commit()
+        else:
+            conexao.execute("""
+                UPDATE usuario_sessoes SET ultima_atividade = ?
+                WHERE id = ? AND fim_em IS NULL
+            """, (agora_texto, usuario_sessao_id))
+            conexao.commit()
+
+        if usuario["acesso_personalizado"]:
+            modulos_personalizados = {
+                linha["modulo"] for linha in conexao.execute("""
+                    SELECT modulo FROM usuario_acessos WHERE usuario_id = ?
+                """, (usuario_id,)).fetchall()
+            }
+        else:
+            modulos_personalizados = set()
+    finally:
+        if conexao:
+            try:
+                conexao.close()
+            except Exception:
+                pass
 
     session["nome"] = usuario["nome"]
     session["perfil"] = usuario["perfil"]
+    session["acesso_personalizado"] = bool(usuario["acesso_personalizado"])
 
+    if (
+        usuario["deve_alterar_senha"]
+        and request.endpoint not in ("alterar_senha_primeiro_acesso", "logout")
+    ):
+        return redirect(url_for("alterar_senha_primeiro_acesso"))
 
-    # Controle de permissoes por perfil
-    perfil = usuario["perfil"]
-
-    # Proprietario e Financeiro: acesso completo
-    if perfil in ("Proprietario", "Financeiro"):
+    if request.endpoint == "alterar_senha_primeiro_acesso":
         return
 
-    # Todos os usuarios podem encerrar a sessao
+    # O proprietário administra os acessos. Perfis atuais mantêm o comportamento
+    # existente; contas personalizadas são avaliadas módulo por módulo.
+    if usuario["perfil"] == "Proprietario":
+        session["modulos"] = list(MODULOS_ACESSO)
+        return
+
     if request.endpoint == "logout":
         return
 
-    # Logistica: apenas produtos e movimentacoes de estoque
-    if perfil == "Logistica":
-        if request.endpoint in ("produtos", "movimentacoes_estoque", "exportar_excel"):
-            return
+    if usuario["acesso_personalizado"]:
+        modulos = modulos_personalizados
+    else:
+        modulos = modulos_do_perfil(usuario["perfil"])
 
-    
-    # Comercial: apenas consulta de vendas
-    if perfil == "Comercial":
-        if request.endpoint == "exportar_excel":
-            return
-        if request.endpoint == "api_dashboard_vendas":
-            return
-        if request.endpoint == "vendas" and request.method == "GET":
-            return
+    session["modulos"] = sorted(modulos)
 
-    # Bloqueia todas as demais paginas
+    if request.endpoint == "exportar_excel":
+        return
+
+    modulos_necessarios = [
+        modulo for modulo, endpoints in ENDPOINTS_POR_MODULO.items()
+        if request.endpoint in endpoints
+    ]
+    if any(modulo in modulos for modulo in modulos_necessarios):
+        return
+
     return "Acesso negado. Voce nao tem permissao para acessar esta pagina.", 403
 
 
@@ -264,6 +484,196 @@ def editar_cliente(id):
         "editar_cliente.html",
         cliente=cliente
     )
+
+
+# ==========================================
+# PROPOSTAS COMERCIAIS
+# ==========================================
+
+@app.route("/propostas", methods=["GET", "POST"])
+def propostas():
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+    from hmac import compare_digest
+    from secrets import token_urlsafe
+
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+
+    if request.method == "POST":
+        token = request.form.get("csrf_token", "")
+        esperado = session.get("csrf_propostas", "")
+        if not token or not esperado or not compare_digest(token, esperado):
+            conexao.close()
+            return "Solicitação de proposta não autorizada.", 403
+
+        try:
+            cliente_id = int(request.form.get("cliente_id", ""))
+            cliente = conexao.execute(
+                "SELECT id FROM clientes WHERE id = ? AND empresa_id = ?",
+                (cliente_id, empresa_id),
+            ).fetchone()
+            if cliente is None:
+                raise ValueError("Selecione um cliente válido.")
+
+            descricoes = request.form.getlist("descricao[]")
+            quantidades = request.form.getlist("quantidade[]")
+            precos = request.form.getlist("preco_unitario[]")
+            produtos = request.form.getlist("produto_id[]")
+            if not descricoes or not (
+                len(descricoes) == len(quantidades) == len(precos) == len(produtos)
+            ):
+                raise ValueError("Adicione ao menos um item à proposta.")
+
+            itens = []
+            total = Decimal("0.00")
+            for descricao, quantidade_txt, preco_txt, produto_txt in zip(
+                descricoes, quantidades, precos, produtos
+            ):
+                descricao = descricao.strip()[:200]
+                quantidade = Decimal(quantidade_txt.replace(",", "."))
+                preco = Decimal(preco_txt.replace(".", "").replace(",", ".")
+                                 if "," in preco_txt else preco_txt)
+                if not descricao or not quantidade.is_finite() or quantidade <= 0:
+                    raise ValueError("Confira a descrição e a quantidade dos itens.")
+                if not preco.is_finite() or preco < 0:
+                    raise ValueError("Confira o preço dos itens.")
+
+                produto_id = int(produto_txt) if produto_txt else None
+                if produto_id is not None:
+                    produto = conexao.execute(
+                        "SELECT id FROM produtos WHERE id = ? AND empresa_id = ?",
+                        (produto_id, empresa_id),
+                    ).fetchone()
+                    if produto is None:
+                        raise ValueError("Um dos produtos selecionados não existe.")
+
+                valor_item = (quantidade * preco).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                total += valor_item
+                itens.append((produto_id, descricao, quantidade, preco, valor_item))
+
+            validade = request.form.get("validade", "").strip() or None
+            if validade:
+                date.fromisoformat(validade)
+
+            vendedor_id = session.get("colaborador_id")
+            criada_em = date.today().isoformat()
+            cursor = conexao.execute("""
+                INSERT INTO propostas (
+                    empresa_id, cliente_id, vendedor_id, numero, criada_em,
+                    validade, situacao, valor_total, condicoes,
+                    prazo_entrega, observacoes
+                ) VALUES (?, ?, ?, '', ?, ?, 'Rascunho', ?, ?, ?, ?)
+            """, (
+                empresa_id, cliente_id, vendedor_id, criada_em, validade,
+                float(total), request.form.get("condicoes", "").strip()[:2000],
+                request.form.get("prazo_entrega", "").strip()[:300],
+                request.form.get("observacoes", "").strip()[:2000],
+            ))
+            proposta_id = cursor.lastrowid
+            numero = f"PROP-{date.today().year}-{proposta_id:05d}"
+            conexao.execute(
+                "UPDATE propostas SET numero = ? WHERE id = ? AND empresa_id = ?",
+                (numero, proposta_id, empresa_id),
+            )
+            conexao.executemany("""
+                INSERT INTO itens_proposta (
+                    empresa_id, proposta_id, produto_id, descricao,
+                    quantidade, preco_unitario, valor_total
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, [
+                (empresa_id, proposta_id, *item) for item in itens
+            ])
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("visualizar_proposta", id=proposta_id))
+        except (ValueError, InvalidOperation, TypeError) as erro:
+            conexao.rollback()
+            conexao.close()
+            return str(erro), 400
+        except Exception:
+            conexao.rollback()
+            conexao.close()
+            raise
+
+    if not session.get("csrf_propostas"):
+        session["csrf_propostas"] = token_urlsafe(32)
+
+    clientes = conexao.execute("""
+        SELECT id, nome FROM clientes
+        WHERE empresa_id = ? ORDER BY nome
+    """, (empresa_id,)).fetchall()
+    produtos = conexao.execute("""
+        SELECT id, nome, preco_venda FROM produtos
+        WHERE empresa_id = ? ORDER BY nome
+    """, (empresa_id,)).fetchall()
+    lista = conexao.execute("""
+        SELECT p.id, p.numero, p.criada_em, p.validade, p.situacao,
+               p.valor_total, c.nome AS cliente
+        FROM propostas p
+        JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
+        WHERE p.empresa_id = ?
+        ORDER BY p.id DESC
+    """, (empresa_id,)).fetchall()
+    conexao.close()
+    return render_template(
+        "propostas.html", clientes=clientes, produtos=produtos,
+        propostas=lista, csrf_token=session["csrf_propostas"],
+    )
+
+
+@app.route("/propostas/<int:id>")
+def visualizar_proposta(id):
+    from secrets import token_urlsafe
+
+    if not session.get("csrf_propostas"):
+        session["csrf_propostas"] = token_urlsafe(32)
+    conexao = conectar()
+    proposta = conexao.execute("""
+        SELECT p.*, c.nome AS cliente, c.documento, c.email, c.telefone,
+               c.endereco
+        FROM propostas p
+        JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
+        WHERE p.id = ? AND p.empresa_id = ?
+    """, (id, session["empresa_id"])).fetchone()
+    itens = conexao.execute("""
+        SELECT descricao, quantidade, preco_unitario, valor_total
+        FROM itens_proposta WHERE proposta_id = ? AND empresa_id = ?
+        ORDER BY id
+    """, (id, session["empresa_id"])).fetchall()
+    empresa = conexao.execute(
+        "SELECT nome, cnpj, telefone, email FROM empresas WHERE id = ?",
+        (session["empresa_id"],),
+    ).fetchone()
+    conexao.close()
+    if proposta is None:
+        return "Proposta não encontrada.", 404
+    return render_template(
+        "proposta_imprimir.html", proposta=proposta, itens=itens,
+        empresa=empresa, csrf_token=session.get("csrf_propostas", ""),
+    )
+
+
+@app.route("/propostas/<int:id>/situacao", methods=["POST"])
+def atualizar_situacao_proposta(id):
+    from hmac import compare_digest
+
+    token = request.form.get("csrf_token", "")
+    esperado = session.get("csrf_propostas", "")
+    if not token or not esperado or not compare_digest(token, esperado):
+        return "Solicitação não autorizada.", 403
+    situacao = request.form.get("situacao", "")
+    if situacao not in ("Rascunho", "Enviada", "Aprovada", "Recusada", "Expirada"):
+        return "Situação inválida.", 400
+    conexao = conectar()
+    conexao.execute(
+        "UPDATE propostas SET situacao = ? WHERE id = ? AND empresa_id = ?",
+        (situacao, id, session["empresa_id"]),
+    )
+    conexao.commit()
+    conexao.close()
+    return redirect(url_for("visualizar_proposta", id=id))
 
 
 # ==========================================
@@ -622,7 +1032,7 @@ def recursos_humanos():
     empresa_id = session["empresa_id"]
     conexao = conectar()
     secao = request.args.get("secao", "inicio")
-    if secao not in ("inicio", "colaboradores", "ponto_beneficios", "comissoes"):
+    if secao not in ("inicio", "colaboradores", "ponto_beneficios", "comissoes", "pagamentos"):
         secao = "inicio"
 
     if request.method == "POST":
@@ -653,6 +1063,9 @@ def recursos_humanos():
                 return "Informe percentuais válidos.", 400
 
             base_comissao = request.form.get("base_comissao", "empresa").strip()
+            base_comissao_locacao = request.form.get(
+                "base_comissao_locacao", "empresa"
+            ).strip()
 
             if (
                 not isfinite(percentual) or percentual < 0 or percentual > 100
@@ -667,6 +1080,9 @@ def recursos_humanos():
             if base_comissao not in ("empresa", "individual"):
                 conexao.close()
                 return "Selecione uma base válida para a comissão de vendas.", 400
+            if base_comissao_locacao not in ("empresa", "individual"):
+                conexao.close()
+                return "Selecione uma base válida para a comissão de locações.", 400
 
             configuracao = conexao.execute("""
                 SELECT empresa_id FROM rh_configuracoes
@@ -678,22 +1094,23 @@ def recursos_humanos():
                     UPDATE rh_configuracoes
                     SET percentual_comissao = ?,
                         base_comissao = ?,
-                        percentual_comissao_locacao = ?
+                        percentual_comissao_locacao = ?,
+                        base_comissao_locacao = ?
                     WHERE empresa_id = ?
                 """, (
                     percentual, base_comissao,
-                    percentual_locacao, empresa_id
+                    percentual_locacao, base_comissao_locacao, empresa_id
                 ))
             else:
                 conexao.execute("""
                     INSERT INTO rh_configuracoes (
                         empresa_id, percentual_comissao, base_comissao,
-                        percentual_comissao_locacao
+                        percentual_comissao_locacao, base_comissao_locacao
                     )
-                    VALUES (?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?)
                 """, (
                     empresa_id, percentual, base_comissao,
-                    percentual_locacao
+                    percentual_locacao, base_comissao_locacao
                 ))
 
             conexao.commit()
@@ -704,6 +1121,7 @@ def recursos_humanos():
             from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
             nome = request.form.get("nome", "").strip()
+            usuario_id_texto = request.form.get("usuario_id", "").strip()
             documento = request.form.get("documento", "").strip()
             cargo = request.form.get("cargo", "").strip()
             data_admissao = request.form.get("data_admissao", "").strip()
@@ -721,7 +1139,7 @@ def recursos_humanos():
                 1 if request.form.get("comissionado_locacao") == "1" else 0
             )
 
-            if not nome or not cargo:
+            if (not nome and not usuario_id_texto) or not cargo:
                 conexao.close()
                 return "Informe o nome e o cargo do colaborador.", 400
             if tipo_contratacao not in ("CLT", "PJ"):
@@ -731,7 +1149,30 @@ def recursos_humanos():
                 conexao.close()
                 return "A remuneração mensal deve ser um valor válido e não negativo.", 400
 
-            conexao.execute("""
+            usuario_id = None
+            usuario_sistema = None
+            if usuario_id_texto:
+                if session.get("perfil") != "Proprietario":
+                    conexao.close()
+                    return "Somente o Proprietário pode vincular um login ao RH.", 403
+                try:
+                    usuario_id = int(usuario_id_texto)
+                except ValueError:
+                    conexao.close()
+                    return "Selecione um usuário do sistema válido.", 400
+                conexao.execute("BEGIN IMMEDIATE")
+                usuario_sistema = conexao.execute("""
+                    SELECT id, nome FROM usuarios
+                    WHERE id = ? AND empresa_id = ? AND ativo = 1
+                      AND colaborador_id IS NULL
+                """, (usuario_id, empresa_id)).fetchone()
+                if usuario_sistema is None:
+                    conexao.rollback()
+                    conexao.close()
+                    return "Este usuário não está disponível para vínculo.", 409
+                nome = usuario_sistema["nome"]
+
+            cursor_colaborador = conexao.execute("""
                 INSERT INTO colaboradores (
                     empresa_id, nome, documento, cargo,
                     data_admissao, telefone, tipo_contratacao,
@@ -744,6 +1185,15 @@ def recursos_humanos():
                 data_admissao or None, telefone, tipo_contratacao,
                 float(remuneracao_mensal), comissionado, comissionado_locacao
             ))
+            if usuario_id is not None:
+                vinculo = conexao.execute("""
+                    UPDATE usuarios SET colaborador_id = ?
+                    WHERE id = ? AND empresa_id = ? AND colaborador_id IS NULL
+                """, (cursor_colaborador.lastrowid, usuario_id, empresa_id))
+                if vinculo.rowcount != 1:
+                    conexao.rollback()
+                    conexao.close()
+                    return "Não foi possível vincular o usuário ao cadastro de RH.", 409
             conexao.commit()
             conexao.close()
             return redirect(url_for("recursos_humanos", secao="colaboradores"))
@@ -795,6 +1245,84 @@ def recursos_humanos():
             conexao.commit()
             conexao.close()
             return redirect(url_for("recursos_humanos", secao="colaboradores"))
+
+        if acao == "pagamento_salarial":
+            from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+            try:
+                colaborador_id = int(request.form.get("colaborador_id", ""))
+                competencia = request.form.get("competencia", "").strip()
+                valor_texto = request.form.get("valor_pagamento", "").strip()
+                vencimento = request.form.get("data_vencimento", "").strip()
+                datetime.strptime(competencia, "%Y-%m")
+                datetime.strptime(vencimento, "%Y-%m-%d")
+                valor = Decimal(valor_texto.replace(",", ".")).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+            except (InvalidOperation, TypeError, ValueError):
+                conexao.close()
+                return "Confira o colaborador, a competência, o valor e o vencimento.", 400
+
+            if colaborador_id <= 0 or not valor.is_finite() or valor <= 0:
+                conexao.close()
+                return "O valor do pagamento deve ser maior que zero.", 400
+
+            colaborador = conexao.execute("""
+                SELECT id, nome FROM colaboradores
+                WHERE id = ? AND empresa_id = ?
+            """, (colaborador_id, empresa_id)).fetchone()
+            if colaborador is None:
+                conexao.close()
+                return "Colaborador não encontrado.", 404
+
+            conexao.execute("BEGIN IMMEDIATE")
+            existente = conexao.execute("""
+                SELECT id FROM rh_pagamentos_salariais
+                WHERE empresa_id = ? AND colaborador_id = ?
+                  AND competencia = ?
+            """, (empresa_id, colaborador_id, competencia)).fetchone()
+            if existente:
+                conexao.rollback()
+                conexao.close()
+                return "Já existe um pagamento registrado para este colaborador nesta competência.", 409
+
+            try:
+                conta = conexao.execute("""
+                    INSERT INTO contas_pagar (
+                        empresa_id, descricao, categoria, fornecedor,
+                        valor, data_emissao, data_vencimento,
+                        situacao, observacoes
+                    )
+                    VALUES (?, ?, 'Folha de pagamento', ?, ?, ?, ?, 'Pendente', ?)
+                """, (
+                    empresa_id,
+                    f"Pagamento mensal - {colaborador['nome']} - {competencia}",
+                    colaborador["nome"], float(valor), date.today().isoformat(),
+                    vencimento,
+                    (f"Valor final informado pela contabilidade. {request.form.get('observacoes', '').strip()}").strip()
+                ))
+                conexao.execute("""
+                    INSERT INTO rh_pagamentos_salariais (
+                        empresa_id, colaborador_id, competencia, valor,
+                        data_vencimento, observacoes, conta_pagar_id
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    empresa_id, colaborador_id, competencia, float(valor),
+                    vencimento, request.form.get("observacoes", "").strip(),
+                    conta.lastrowid
+                ))
+                conexao.commit()
+            except Exception:
+                conexao.rollback()
+                conexao.close()
+                raise
+
+            conexao.close()
+            return redirect(url_for(
+                "recursos_humanos", secao="pagamentos",
+                mes_pagamentos=competencia
+            ))
 
         if acao == "ponto":
             try:
@@ -1273,9 +1801,18 @@ def recursos_humanos():
         ORDER BY nome
     """, (empresa_id,)).fetchall()
 
+    usuarios_para_vincular = []
+    if session.get("perfil") == "Proprietario":
+        usuarios_para_vincular = conexao.execute("""
+            SELECT id, nome FROM usuarios
+            WHERE empresa_id = ? AND ativo = 1
+              AND colaborador_id IS NULL AND perfil != 'Proprietario'
+            ORDER BY nome
+        """, (empresa_id,)).fetchall()
+
     configuracao = conexao.execute("""
         SELECT percentual_comissao, base_comissao,
-               percentual_comissao_locacao
+               percentual_comissao_locacao, base_comissao_locacao
         FROM rh_configuracoes
         WHERE empresa_id = ?
     """, (empresa_id,)).fetchone()
@@ -1288,6 +1825,10 @@ def recursos_humanos():
     percentual_comissao_locacao = (
         configuracao["percentual_comissao_locacao"]
         if configuracao else None
+    )
+    base_comissao_locacao = (
+        configuracao["base_comissao_locacao"]
+        if configuracao else "empresa"
     )
 
     comissoes = conexao.execute("""
@@ -1304,7 +1845,7 @@ def recursos_humanos():
                COALESCE(item.venda_id, item.locacao_id) AS referencia_id,
                CASE item.origem
                    WHEN 'vendas_empresa' THEN 'Vendas da empresa'
-                   ELSE 'Locações da empresa'
+                   ELSE 'Locações'
                END AS origem_label,
                item.percentual, item.valor, item.situacao,
                c.nome AS colaborador_nome
@@ -1336,7 +1877,7 @@ def recursos_humanos():
                item.origem AS origem_comissao,
                CASE item.origem
                    WHEN 'vendas_empresa' THEN 'Vendas da empresa'
-                   ELSE 'Locações da empresa'
+                   ELSE 'Locações'
                END AS origem_label
         FROM rh_comissoes_itens AS item
         JOIN colaboradores AS c
@@ -1377,6 +1918,31 @@ def recursos_humanos():
     except ValueError:
         mes_beneficios = date.today().strftime("%Y-%m")
 
+    mes_pagamentos = request.args.get(
+        "mes_pagamentos", date.today().strftime("%Y-%m")
+    )
+    try:
+        datetime.strptime(mes_pagamentos, "%Y-%m")
+    except ValueError:
+        mes_pagamentos = date.today().strftime("%Y-%m")
+
+    pagamentos_salariais = conexao.execute("""
+        SELECT p.*, c.nome AS colaborador_nome,
+               cp.valor AS valor_conta,
+               cp.data_vencimento AS vencimento_conta,
+               cp.situacao AS situacao_pagamento
+        FROM rh_pagamentos_salariais AS p
+        JOIN colaboradores AS c
+          ON c.id = p.colaborador_id AND c.empresa_id = p.empresa_id
+        JOIN contas_pagar AS cp
+          ON cp.id = p.conta_pagar_id AND cp.empresa_id = p.empresa_id
+        WHERE p.empresa_id = ? AND p.competencia = ?
+        ORDER BY c.nome
+    """, (empresa_id, mes_pagamentos)).fetchall()
+    total_pagamentos_salariais = sum(
+        pagamento["valor_conta"] for pagamento in pagamentos_salariais
+    )
+
     beneficios = conexao.execute("""
         SELECT b.*, c.nome AS colaborador_nome,
                cp_vt.id AS conta_transporte_id,
@@ -1405,6 +1971,73 @@ def recursos_humanos():
         WHERE b.empresa_id = ? AND b.competencia = ?
         ORDER BY c.nome
     """, (empresa_id, mes_beneficios)).fetchall()
+
+    resumo_rh_mensal = conexao.execute("""
+        SELECT c.id, c.nome, c.situacao, c.tipo_contratacao,
+               c.remuneracao_mensal,
+               CASE WHEN p.id IS NULL THEN 'Pendente' ELSE 'Registrado' END
+                   AS situacao_ponto,
+               CASE WHEN b.id IS NULL THEN 'Pendente' ELSE 'Registrado' END
+                   AS situacao_beneficios,
+               cp_salario.valor AS valor_salario_informado,
+               cp_salario.situacao AS situacao_salario,
+               COALESCE(p.horas_normais, 0) AS horas_normais,
+               COALESCE(p.horas_extras, 0) AS horas_extras,
+               COALESCE(p.faltas_horas, 0) AS faltas_horas,
+               COALESCE(p.atrasos_minutos, 0) AS atrasos_minutos,
+               COALESCE(b.vale_transporte, 0) AS vale_transporte,
+               COALESCE(b.vale_alimentacao, 0) AS vale_alimentacao,
+               COALESCE(cm.comissao_vendas, 0) AS comissao_vendas,
+               COALESCE(cm.comissao_locacoes, 0) AS comissao_locacoes,
+               COALESCE(cm.comissao_vendas, 0)
+                 + COALESCE(cm.comissao_locacoes, 0) AS total_comissoes
+        FROM colaboradores AS c
+        LEFT JOIN rh_ponto AS p
+          ON p.empresa_id = c.empresa_id
+          AND p.colaborador_id = c.id
+          AND p.competencia = ?
+        LEFT JOIN rh_beneficios AS b
+          ON b.empresa_id = c.empresa_id
+          AND b.colaborador_id = c.id
+          AND b.competencia = ?
+        LEFT JOIN rh_pagamentos_salariais AS ps
+          ON ps.empresa_id = c.empresa_id
+          AND ps.colaborador_id = c.id
+          AND ps.competencia = ?
+        LEFT JOIN contas_pagar AS cp_salario
+          ON cp_salario.id = ps.conta_pagar_id
+          AND cp_salario.empresa_id = ps.empresa_id
+        LEFT JOIN (
+            SELECT colaborador_id,
+                   SUM(CASE WHEN origem = 'vendas'
+                       THEN valor ELSE 0 END) AS comissao_vendas,
+                   SUM(CASE WHEN origem = 'locacoes'
+                       THEN valor ELSE 0 END) AS comissao_locacoes
+            FROM (
+                SELECT colaborador_id, 'vendas' AS origem, valor
+                FROM comissoes
+                WHERE empresa_id = ? AND competencia = ?
+                UNION ALL
+                SELECT colaborador_id,
+                       CASE WHEN origem = 'vendas_empresa'
+                           THEN 'vendas' ELSE 'locacoes' END AS origem,
+                       valor
+                FROM rh_comissoes_itens
+                WHERE empresa_id = ? AND competencia = ?
+            ) AS itens_comissao
+            GROUP BY colaborador_id
+        ) AS cm ON cm.colaborador_id = c.id
+        WHERE c.empresa_id = ?
+          AND (c.situacao = 'Ativo' OR p.id IS NOT NULL
+               OR b.id IS NOT NULL OR ps.id IS NOT NULL
+               OR cm.colaborador_id IS NOT NULL)
+        ORDER BY c.nome
+    """, (
+        mes_beneficios, mes_beneficios, mes_beneficios,
+        empresa_id, mes_beneficios,
+        empresa_id, mes_beneficios,
+        empresa_id
+    )).fetchall()
 
     totais_beneficios = conexao.execute("""
         SELECT COALESCE(SUM(vale_transporte), 0) AS vale_transporte,
@@ -1469,8 +2102,11 @@ def recursos_humanos():
         "rh.html",
         colaboradores=colaboradores,
         colaboradores_ativos=colaboradores_ativos,
+        usuarios_para_vincular=usuarios_para_vincular,
+        usuario_vincular_id=request.args.get("usuario_id", type=int),
         registros_ponto=registros_ponto,
         beneficios=beneficios,
+        resumo_rh_mensal=resumo_rh_mensal,
         mes_beneficios=mes_beneficios,
         totais_beneficios=totais_beneficios,
         totais_beneficios_pendentes=totais_beneficios_pendentes,
@@ -1479,13 +2115,431 @@ def recursos_humanos():
         comissoes=comissoes,
         comissoes_pendentes=comissoes_pendentes,
         fechamentos_comissoes=fechamentos_comissoes,
+        mes_pagamentos=mes_pagamentos,
+        pagamentos_salariais=pagamentos_salariais,
+        total_pagamentos_salariais=total_pagamentos_salariais,
         percentual_comissao=percentual_comissao,
         base_comissao=base_comissao,
         percentual_comissao_locacao=percentual_comissao_locacao,
+        base_comissao_locacao=base_comissao_locacao,
         mes_atual=date.today().strftime("%Y-%m"),
         csrf_token=session["csrf_rh"],
         secao=secao
     )
+
+
+@app.route("/rh/acessos/editar/<int:usuario_id>")
+def rh_acessos_editar(usuario_id):
+    bloqueio = exigir_proprietario()
+    if bloqueio:
+        return bloqueio
+    return redirect(url_for("rh_acessos", editar=usuario_id))
+
+
+@app.route("/rh/acessos", methods=["GET", "POST"])
+def rh_acessos():
+    bloqueio = exigir_proprietario()
+    if bloqueio:
+        return bloqueio
+
+    from hmac import compare_digest
+    empresa_id = session["empresa_id"]
+    token = session.get("csrf_rh", "")
+    conexao = conectar()
+
+    if request.method == "POST":
+        token_enviado = request.form.get("csrf_token", "")
+        if not token or not token_enviado or not compare_digest(token, token_enviado):
+            conexao.close()
+            return "Solicitação não autorizada.", 403
+
+        acao = request.form.get("acao", "")
+        modulos_validos = set(MODULOS_ACESSO)
+        modulos = set(request.form.getlist("modulos"))
+        if not modulos.issubset(modulos_validos):
+            conexao.close()
+            return "A lista de áreas selecionadas é inválida.", 400
+
+        if acao == "criar_acesso":
+            nome = request.form.get("nome", "").strip()
+            email = request.form.get("email", "").strip().lower()
+            senha = request.form.get("senha", "")
+            if not nome or len(nome) > 120:
+                conexao.close()
+                return "Informe o nome do usuário, com até 120 caracteres.", 400
+            if "@" not in email or len(email) > 254:
+                conexao.close()
+                return "Informe um e-mail válido para o login.", 400
+            if len(senha) < 10:
+                conexao.close()
+                return "A senha inicial precisa ter pelo menos 10 caracteres.", 400
+            if not modulos:
+                conexao.close()
+                return "Marque pelo menos uma área para liberar.", 400
+
+            horario_restrito = request.form.get("horario_restrito") == "1"
+            dias_semana = request.form.getlist("dias_semana")
+            hora_inicio = request.form.get("hora_inicio", "").strip()
+            hora_fim = request.form.get("hora_fim", "").strip()
+            try:
+                dias_semana = {int(dia) for dia in dias_semana}
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Selecione dias da semana válidos.", 400
+            if horario_restrito:
+                if not dias_semana or not dias_semana.issubset(set(range(1, 8))):
+                    conexao.close()
+                    return "Selecione ao menos um dia válido para o acesso.", 400
+                try:
+                    inicio = datetime.strptime(hora_inicio, "%H:%M").time()
+                    fim = datetime.strptime(hora_fim, "%H:%M").time()
+                except ValueError:
+                    conexao.close()
+                    return "Informe horários válidos para o acesso.", 400
+                if fim <= inicio:
+                    conexao.close()
+                    return "O horário final deve ser posterior ao horário inicial.", 400
+
+            try:
+                cursor = conexao.execute("""
+                    INSERT INTO usuarios (
+                        empresa_id, nome, email, senha_hash, perfil,
+                        ativo, colaborador_id, acesso_personalizado,
+                        deve_alterar_senha
+                    ) VALUES (?, ?, ?, ?, 'Comercial', 1, NULL, 1, 1)
+                """, (
+                    empresa_id, nome, email,
+                    generate_password_hash(senha)
+                ))
+            except Exception:
+                conexao.rollback()
+                conexao.close()
+                return "Não foi possível criar o login. Confira se o e-mail já está em uso.", 409
+            conexao.executemany("""
+                INSERT INTO usuario_acessos (usuario_id, modulo)
+                VALUES (?, ?)
+            """, [(cursor.lastrowid, modulo) for modulo in sorted(modulos)])
+            if horario_restrito:
+                conexao.executemany("""
+                    INSERT INTO usuario_horarios
+                        (usuario_id, dia_semana, hora_inicio, hora_fim)
+                    VALUES (?, ?, ?, ?)
+                """, [
+                    (cursor.lastrowid, dia, hora_inicio, hora_fim)
+                    for dia in sorted(dias_semana)
+                ])
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("rh_acessos"))
+
+        if acao == "atualizar_acesso":
+            try:
+                usuario_id = int(request.form.get("usuario_id", ""))
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Login inválido.", 400
+            usuario = conexao.execute("""
+                SELECT id, colaborador_id FROM usuarios
+                WHERE id = ? AND empresa_id = ? AND perfil != 'Proprietario'
+            """, (usuario_id, empresa_id)).fetchone()
+            if not usuario:
+                conexao.close()
+                return "Login de usuário não encontrado.", 404
+            if not modulos:
+                conexao.close()
+                return "Marque pelo menos uma área para liberar.", 400
+
+            nome_usuario = (
+                request.form.get("nome_usuario") or request.form.get("nome", "")
+            ).strip()
+            if not nome_usuario or len(nome_usuario) > 120:
+                conexao.close()
+                return "Informe o nome do colaborador, com até 120 caracteres.", 400
+            nova_senha = request.form.get("nova_senha", "")
+            if nova_senha and len(nova_senha) < 10:
+                conexao.close()
+                return "A nova senha precisa ter pelo menos 10 caracteres.", 400
+
+            horario_restrito = request.form.get("horario_restrito") == "1"
+            dias_semana = request.form.getlist("dias_semana")
+            hora_inicio = request.form.get("hora_inicio", "").strip()
+            hora_fim = request.form.get("hora_fim", "").strip()
+            try:
+                dias_semana = {int(dia) for dia in dias_semana}
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Selecione dias da semana válidos.", 400
+            if horario_restrito:
+                if not dias_semana or not dias_semana.issubset(set(range(1, 8))):
+                    conexao.close()
+                    return "Selecione ao menos um dia válido para o acesso.", 400
+                try:
+                    inicio = datetime.strptime(hora_inicio, "%H:%M").time()
+                    fim = datetime.strptime(hora_fim, "%H:%M").time()
+                except ValueError:
+                    conexao.close()
+                    return "Informe horários válidos para o acesso.", 400
+                if fim <= inicio:
+                    conexao.close()
+                    return "O horário final deve ser posterior ao horário inicial.", 400
+
+            conexao.execute("DELETE FROM usuario_acessos WHERE usuario_id = ?", (usuario_id,))
+            conexao.executemany("""
+                INSERT INTO usuario_acessos (usuario_id, modulo)
+                VALUES (?, ?)
+            """, [(usuario_id, modulo) for modulo in sorted(modulos)])
+            conexao.execute("""
+                UPDATE usuarios SET nome = ?, acesso_personalizado = 1
+                WHERE id = ? AND empresa_id = ?
+            """, (nome_usuario, usuario_id, empresa_id))
+            if nova_senha:
+                conexao.execute("""
+                    UPDATE usuarios SET senha_hash = ?, deve_alterar_senha = 1
+                    WHERE id = ? AND empresa_id = ?
+                """, (
+                    generate_password_hash(nova_senha), usuario_id, empresa_id
+                ))
+                agora_texto = agora_sgf().isoformat(timespec="seconds")
+                conexao.execute("""
+                    UPDATE usuario_sessoes
+                    SET fim_em = ?, motivo_fim = 'Senha redefinida pelo administrador'
+                    WHERE usuario_id = ? AND fim_em IS NULL
+                """, (agora_texto, usuario_id))
+            if usuario["colaborador_id"]:
+                conexao.execute("""
+                    UPDATE colaboradores SET nome = ?
+                    WHERE id = ? AND empresa_id = ?
+                """, (nome_usuario, usuario["colaborador_id"], empresa_id))
+            conexao.execute(
+                "DELETE FROM usuario_horarios WHERE usuario_id = ?",
+                (usuario_id,)
+            )
+            if horario_restrito:
+                conexao.executemany("""
+                    INSERT INTO usuario_horarios
+                        (usuario_id, dia_semana, hora_inicio, hora_fim)
+                    VALUES (?, ?, ?, ?)
+                """, [
+                    (usuario_id, dia, hora_inicio, hora_fim)
+                    for dia in sorted(dias_semana)
+                ])
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("rh_acessos"))
+
+        if acao in ("alternar_status", "excluir_acesso"):
+            try:
+                usuario_id = int(request.form.get("usuario_id", ""))
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Login inválido.", 400
+            usuario = conexao.execute("""
+                SELECT id, ativo, perfil, acesso_personalizado FROM usuarios
+                WHERE id = ? AND empresa_id = ? AND perfil != 'Proprietario'
+            """, (usuario_id, empresa_id)).fetchone()
+            if not usuario:
+                conexao.close()
+                return "Login de usuário não encontrado.", 404
+
+            if acao == "alternar_status":
+                novo_status = 0 if usuario["ativo"] else 1
+                if novo_status:
+                    if usuario["acesso_personalizado"]:
+                        possui_acesso = conexao.execute("""
+                            SELECT 1 FROM usuario_acessos
+                            WHERE usuario_id = ? LIMIT 1
+                        """, (usuario_id,)).fetchone()
+                    else:
+                        possui_acesso = bool(modulos_do_perfil(usuario["perfil"]))
+                    if not possui_acesso:
+                        conexao.close()
+                        return "Antes de ativar, libere pelo menos uma área para este login.", 400
+                conexao.execute("""
+                    UPDATE usuarios SET ativo = ?
+                    WHERE id = ? AND empresa_id = ?
+                """, (novo_status, usuario_id, empresa_id))
+                if not novo_status:
+                    agora_texto = agora_sgf().isoformat(timespec="seconds")
+                    conexao.execute("""
+                        UPDATE usuario_sessoes
+                        SET fim_em = ?, motivo_fim = 'Login inativado pelo administrador'
+                        WHERE usuario_id = ? AND fim_em IS NULL
+                    """, (agora_texto, usuario_id))
+                conexao.commit()
+                conexao.close()
+                return redirect(url_for("rh_acessos"))
+
+            conexao.execute(
+                "DELETE FROM usuario_acessos WHERE usuario_id = ?",
+                (usuario_id,)
+            )
+            conexao.execute(
+                "DELETE FROM usuario_horarios WHERE usuario_id = ?",
+                (usuario_id,)
+            )
+            agora_texto = agora_sgf().isoformat(timespec="seconds")
+            conexao.execute("""
+                UPDATE usuario_sessoes
+                SET fim_em = ?, motivo_fim = 'Login excluído pelo administrador'
+                WHERE usuario_id = ? AND fim_em IS NULL
+            """, (agora_texto, usuario_id))
+            conexao.execute("""
+                DELETE FROM usuarios
+                WHERE id = ? AND empresa_id = ? AND perfil != 'Proprietario'
+            """, (usuario_id, empresa_id))
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("rh_acessos"))
+
+        conexao.close()
+        return "Ação de acesso inválida.", 400
+
+    contas = conexao.execute("""
+        SELECT u.id, u.nome, u.email, u.ativo, u.colaborador_id,
+               u.perfil, u.acesso_personalizado,
+               c.situacao AS situacao_colaborador
+        FROM usuarios AS u
+        LEFT JOIN colaboradores AS c
+          ON c.id = u.colaborador_id AND c.empresa_id = u.empresa_id
+        WHERE u.empresa_id = ? AND u.perfil != 'Proprietario'
+        ORDER BY u.nome
+    """, (empresa_id,)).fetchall()
+    acessos_por_usuario = {}
+    horarios_por_usuario = {}
+    for conta in contas:
+        horarios_conta = conexao.execute("""
+            SELECT dia_semana, hora_inicio, hora_fim
+            FROM usuario_horarios
+            WHERE usuario_id = ?
+            ORDER BY dia_semana
+        """, (conta["id"],)).fetchall()
+        if not horarios_conta:
+            horarios_por_usuario[conta["id"]] = "Sem restrição"
+        else:
+            dias = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+            grupos_horarios = {}
+            for horario in horarios_conta:
+                faixa = f"{horario['hora_inicio']}–{horario['hora_fim']}"
+                grupos_horarios.setdefault(faixa, []).append(
+                    dias[horario["dia_semana"] - 1]
+                )
+            horarios_por_usuario[conta["id"]] = "; ".join(
+                f"{', '.join(dias_grupo)}: {faixa}"
+                for faixa, dias_grupo in grupos_horarios.items()
+            )
+        if conta["acesso_personalizado"]:
+            acessos_por_usuario[conta["id"]] = [
+                linha["modulo"] for linha in conexao.execute("""
+                    SELECT modulo FROM usuario_acessos WHERE usuario_id = ?
+                """, (conta["id"],)).fetchall()
+            ]
+        else:
+            acessos_por_usuario[conta["id"]] = sorted(
+                modulos_do_perfil(conta["perfil"])
+            )
+
+    usuario_editar = None
+    acessos_editar = set()
+    dias_editar = set()
+    horarios_editar = []
+    editar_id = request.args.get("editar", type=int)
+    if editar_id:
+        usuario_editar = conexao.execute("""
+            SELECT id, nome, email, perfil, acesso_personalizado, ativo,
+                   colaborador_id
+            FROM usuarios
+            WHERE id = ? AND empresa_id = ? AND perfil != 'Proprietario'
+        """, (editar_id, empresa_id)).fetchone()
+        if usuario_editar:
+            if usuario_editar["acesso_personalizado"]:
+                acessos_editar = {
+                    linha["modulo"] for linha in conexao.execute("""
+                        SELECT modulo FROM usuario_acessos WHERE usuario_id = ?
+                    """, (editar_id,)).fetchall()
+                }
+            else:
+                acessos_editar = modulos_do_perfil(usuario_editar["perfil"])
+            horarios_editar = conexao.execute("""
+                SELECT dia_semana, hora_inicio, hora_fim
+                FROM usuario_horarios WHERE usuario_id = ?
+                ORDER BY dia_semana
+            """, (editar_id,)).fetchall()
+            dias_editar = {linha["dia_semana"] for linha in horarios_editar}
+
+    data_acesso = request.args.get("data_acesso", "").strip()
+    try:
+        datetime.strptime(data_acesso, "%Y-%m-%d")
+    except ValueError:
+        data_acesso = ""
+    ordenacao_pedida = request.args.get("ordenar", "inicio_em")
+    colunas_ordenacao = {
+        "usuario_nome": "usuario_nome COLLATE NOCASE",
+        "inicio_em": "inicio_em",
+        "fim_em": "COALESCE(fim_em, ultima_atividade)",
+    }
+    ordenar = ordenacao_pedida if ordenacao_pedida in colunas_ordenacao else "inicio_em"
+    direcao = "ASC" if request.args.get("direcao", "desc").lower() == "asc" else "DESC"
+    pagina = max(1, request.args.get("pagina", 1, type=int))
+    por_pagina = 15
+    filtro_sql = "empresa_id = ?"
+    parametros_filtro = [empresa_id]
+    if data_acesso:
+        filtro_sql += " AND substr(inicio_em, 1, 10) = ?"
+        parametros_filtro.append(data_acesso)
+    total_historico = conexao.execute(
+        f"SELECT COUNT(*) FROM usuario_sessoes WHERE {filtro_sql}",
+        parametros_filtro,
+    ).fetchone()[0]
+    total_paginas = max(1, (total_historico + por_pagina - 1) // por_pagina)
+    pagina = min(pagina, total_paginas)
+    historico_sessoes = conexao.execute(f"""
+        SELECT usuario_nome, inicio_em, ultima_atividade, fim_em, motivo_fim
+        FROM usuario_sessoes
+        WHERE {filtro_sql}
+        ORDER BY {colunas_ordenacao[ordenar]} {direcao}, id DESC
+        LIMIT ? OFFSET ?
+    """, (*parametros_filtro, por_pagina, (pagina - 1) * por_pagina)).fetchall()
+    conexao.close()
+
+    if not token:
+        from secrets import token_urlsafe
+        token = token_urlsafe(32)
+        session["csrf_rh"] = token
+    return render_template(
+        "rh_acessos.html",
+        modulos_acesso=MODULOS_ACESSO,
+        contas=contas,
+        acessos_por_usuario=acessos_por_usuario,
+        horarios_por_usuario=horarios_por_usuario,
+        usuario_editar=usuario_editar,
+        acessos_editar=acessos_editar,
+        dias_editar=dias_editar,
+        horario_restrito_edicao=bool(horarios_editar),
+        hora_inicio_edicao=horarios_editar[0]["hora_inicio"] if horarios_editar else "08:00",
+        hora_fim_edicao=horarios_editar[0]["hora_fim"] if horarios_editar else "18:00",
+        historico_sessoes=historico_sessoes,
+        data_acesso=data_acesso,
+        pagina_historico=pagina,
+        total_paginas_historico=total_paginas,
+        total_historico=total_historico,
+        ordenar_historico=ordenar,
+        direcao_historico=direcao.lower(),
+        csrf_token=token,
+    )
+
+
+@app.route("/estoque-consulta")
+def estoque_consulta():
+    conexao = conectar()
+    produtos = conexao.execute("""
+        SELECT codigo, nome, descricao, categoria, quantidade_estoque,
+               estoque_minimo
+        FROM produtos
+        WHERE empresa_id = ?
+        ORDER BY nome
+    """, (session["empresa_id"],)).fetchall()
+    conexao.close()
+    return render_template("estoque_consulta.html", produtos=produtos)
 
 
 @app.route("/rh/colaboradores/<int:id>/editar", methods=["GET", "POST"])
@@ -1770,6 +2824,45 @@ def api_dashboard_vendas():
     )
 
 
+@app.route("/painel-comercial-tv")
+def painel_comercial_tv():
+    if session.get("perfil") not in ("Proprietario", "Comercial"):
+        return "Acesso permitido somente para o Comercial e o administrador.", 403
+    return render_template(
+        "painel_comercial_tv.html",
+        mes_atual=date.today().strftime("%Y-%m"),
+    )
+
+
+@app.route("/api/painel-comercial-tv")
+def api_painel_comercial_tv():
+    if session.get("perfil") not in ("Proprietario", "Comercial"):
+        return jsonify(erro="Acesso não permitido."), 403
+    mes_selecionado = request.args.get("mes", date.today().strftime("%Y-%m"))
+    try:
+        datetime.strptime(mes_selecionado, "%Y-%m")
+    except ValueError:
+        return jsonify(erro="Mês inválido."), 400
+
+    dados_vendas = api_dashboard_vendas().get_json()
+    if not dados_vendas or "dias" not in dados_vendas:
+        return jsonify(erro="Não foi possível carregar os dados comerciais."), 400
+
+    empresa_id = session.get("empresa_id")
+    conexao = conectar()
+    try:
+        estoque = conexao.execute("""
+            SELECT codigo, nome, categoria, quantidade_estoque, estoque_minimo
+            FROM produtos
+            WHERE empresa_id = ? AND quantidade_estoque > 0
+            ORDER BY nome COLLATE NOCASE
+        """, (empresa_id,)).fetchall()
+    finally:
+        conexao.close()
+
+    return jsonify(**dados_vendas, estoque=[dict(item) for item in estoque])
+
+
 SITUACOES_CALIBRACAO = (
     "Recebido",
     "Em calibração",
@@ -2039,20 +3132,28 @@ def locacoes():
             raise
 
         colaboradores_locacao = cursor.execute("""
-            SELECT id
+            SELECT id, nome
             FROM colaboradores
             WHERE empresa_id = ? AND situacao = 'Ativo'
               AND comissionado_locacao = 1
-            ORDER BY id
+            ORDER BY nome
         """, (empresa_id,)).fetchall()
 
+        configuracao_locacao = cursor.execute("""
+            SELECT percentual_comissao_locacao, base_comissao_locacao
+            FROM rh_configuracoes
+            WHERE empresa_id = ?
+        """, (empresa_id,)).fetchone()
+        base_comissao_locacao = (
+            configuracao_locacao["base_comissao_locacao"] or "empresa"
+            if configuracao_locacao else "empresa"
+        )
+        if base_comissao_locacao not in ("empresa", "individual"):
+            conexao.rollback()
+            conexao.close()
+            return "A base da comissão de locações está inválida. Revise as regras no RH.", 400
         percentual_locacao = None
         if colaboradores_locacao:
-            configuracao_locacao = cursor.execute("""
-                SELECT percentual_comissao_locacao
-                FROM rh_configuracoes
-                WHERE empresa_id = ?
-            """, (empresa_id,)).fetchone()
             if (
                 configuracao_locacao is None
                 or configuracao_locacao["percentual_comissao_locacao"] is None
@@ -2071,6 +3172,34 @@ def locacoes():
                 conexao.rollback()
                 conexao.close()
                 return "O percentual de comissão de locação está inválido.", 400
+
+        colaborador_texto = request.form.get("colaborador_id", "").strip()
+        try:
+            colaborador_id = int(colaborador_texto) if colaborador_texto else None
+        except ValueError:
+            conexao.rollback()
+            conexao.close()
+            return "Selecione um colaborador responsável válido.", 400
+
+        colaborador_responsavel = None
+        if colaborador_id is not None:
+            colaborador_responsavel = next(
+                (item for item in colaboradores_locacao if item["id"] == colaborador_id),
+                None
+            )
+            if colaborador_responsavel is None:
+                conexao.rollback()
+                conexao.close()
+                return "O colaborador selecionado não está habilitado para comissão de locações.", 400
+
+        if base_comissao_locacao == "individual" and colaboradores_locacao:
+            if colaborador_responsavel is None:
+                conexao.rollback()
+                conexao.close()
+                return "Selecione o colaborador responsável por esta locação.", 400
+            colaboradores_comissao = [colaborador_responsavel]
+        else:
+            colaboradores_comissao = colaboradores_locacao
 
         # Verifica se o equipamento está disponível
         equipamento = cursor.execute("""
@@ -2110,15 +3239,15 @@ def locacoes():
         cursor.execute("""
             INSERT INTO locacoes (
                 empresa_id, cliente_id, equipamento_id,
-                   modalidade, data_retirada,
-                data_prevista_devolucao, valor,
-                situacao, observacoes
+                modalidade, data_retirada, data_prevista_devolucao,
+                valor, situacao, observacoes, colaborador_id
             )
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 'Ativa', ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Ativa', ?, ?)
         """, (
             empresa_id, cliente_id, equipamento_id,
             modalidade, data_retirada_texto,
-            data_prevista_texto, float(valor), observacoes
+            data_prevista_texto, float(valor), observacoes,
+            colaborador_id
         ))
         # Identifica a locação que acabou de ser cadastrada
         locacao_id = cursor.lastrowid
@@ -2137,11 +3266,11 @@ def locacoes():
             conexao.close()
             return "Este equipamento não está disponível para locação.", 409
 
-        if percentual_locacao is not None:
+        if percentual_locacao is not None and colaboradores_comissao:
             valor_comissao_locacao = (
                 valor * percentual_locacao / Decimal("100")
             ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            for colaborador in colaboradores_locacao:
+            for colaborador in colaboradores_comissao:
                 cursor.execute("""
                     INSERT INTO rh_comissoes_itens (
                         empresa_id, colaborador_id, origem, locacao_id,
@@ -2202,12 +3331,33 @@ def locacoes():
         ORDER BY nome
     """, (empresa_id,)).fetchall()
 
+    colaboradores_locacao = cursor.execute("""
+        SELECT id, nome
+        FROM colaboradores
+        WHERE empresa_id = ? AND situacao = 'Ativo'
+          AND comissionado_locacao = 1
+        ORDER BY nome
+    """, (empresa_id,)).fetchall()
+    configuracao_locacao = cursor.execute("""
+        SELECT base_comissao_locacao
+        FROM rh_configuracoes
+        WHERE empresa_id = ?
+    """, (empresa_id,)).fetchone()
+    base_comissao_locacao = (
+        configuracao_locacao["base_comissao_locacao"] or "empresa"
+        if configuracao_locacao else "empresa"
+    )
+
     registros = cursor.execute("""
         SELECT locacoes.*, clientes.nome AS cliente_nome,
-               equipamentos.nome AS equipamento_nome
+               equipamentos.nome AS equipamento_nome,
+               responsavel.nome AS colaborador_responsavel_nome
         FROM locacoes
         JOIN clientes ON clientes.id = locacoes.cliente_id
         JOIN equipamentos ON equipamentos.id = locacoes.equipamento_id
+        LEFT JOIN colaboradores AS responsavel
+          ON responsavel.id = locacoes.colaborador_id
+          AND responsavel.empresa_id = locacoes.empresa_id
         WHERE locacoes.empresa_id = ?
         ORDER BY locacoes.id DESC
     """, (empresa_id,)).fetchall()
@@ -2223,6 +3373,8 @@ def locacoes():
         "locacoes.html",
         clientes=clientes,
         equipamentos=equipamentos,
+        colaboradores_locacao=colaboradores_locacao,
+        base_comissao_locacao=base_comissao_locacao,
         registros=registros,
         hoje=hoje
     )
@@ -2691,23 +3843,85 @@ def login():
         conexao = conectar()
         try:
             usuario = conexao.execute("""
-                SELECT id, empresa_id, nome, perfil, senha_hash
+                SELECT id, empresa_id, nome, perfil, senha_hash,
+                       colaborador_id, acesso_personalizado,
+                       deve_alterar_senha
                 FROM usuarios
                 WHERE empresa_id = 1
                   AND email = ? COLLATE NOCASE
                   AND ativo = 1
+                  AND (
+                      colaborador_id IS NULL
+                      OR EXISTS (
+                          SELECT 1 FROM colaboradores AS c
+                          WHERE c.id = usuarios.colaborador_id
+                            AND c.empresa_id = usuarios.empresa_id
+                            AND c.situacao = 'Ativo'
+                      )
+                  )
             """, (email,)).fetchone()
         finally:
             conexao.close()
 
-        if usuario and check_password_hash(usuario["senha_hash"], senha):
+        credenciais_validas = bool(
+            usuario and check_password_hash(usuario["senha_hash"], senha)
+        )
+        horario_ok = True
+        if credenciais_validas:
+            conexao = conectar()
+            try:
+                horario_ok, _ = horario_usuario_permitido(
+                    conexao, usuario["id"], agora_sgf()
+                )
+            finally:
+                conexao.close()
+
+        if credenciais_validas and horario_ok:
             session.clear()
             session["usuario_id"] = usuario["id"]
             session["empresa_id"] = usuario["empresa_id"]
             session["perfil"] = usuario["perfil"]
             session["nome"] = usuario["nome"]
+            session["deve_alterar_senha"] = bool(
+                usuario["deve_alterar_senha"]
+            )
+
+            if usuario["acesso_personalizado"]:
+                conexao = conectar()
+                modulos = {
+                    linha["modulo"] for linha in conexao.execute("""
+                        SELECT modulo FROM usuario_acessos WHERE usuario_id = ?
+                    """, (usuario["id"],)).fetchall()
+                }
+                conexao.close()
+                session["acesso_personalizado"] = True
+                session["modulos"] = sorted(modulos)
+                if usuario["deve_alterar_senha"]:
+                    return redirect(url_for("alterar_senha_primeiro_acesso"))
+                destinos = (
+                    ("painel_tv", "painel_comercial_tv"),
+                    ("visao_geral", "inicio"),
+                    ("comercial", "vendas"),
+                    ("estoque_consulta", "estoque_consulta"),
+                    ("logistica", "produtos"),
+                    ("rh", "recursos_humanos"),
+                    ("financeiro", "fluxo_caixa"),
+                )
+                for modulo, endpoint in destinos:
+                    if modulo in modulos:
+                        return redirect(url_for(endpoint))
+                session.clear()
+                erro = "Este login ainda não tem nenhuma área liberada."
+                return render_template_string("""
+                    <!DOCTYPE html><html lang="pt-BR"><head>
+                    <meta charset="UTF-8"><title>Login | SGF Industrial</title>
+                    </head><body><p>{{ erro }}</p><a href="{{ url_for('login') }}">Voltar ao login</a></body></html>
+                """, erro=erro), 403
             
             
+            if usuario["deve_alterar_senha"]:
+                return redirect(url_for("alterar_senha_primeiro_acesso"))
+
             # Logistica entra diretamente no estoque
             if usuario["perfil"] == "Logistica":
                 return redirect(url_for("produtos"))
@@ -2721,7 +3935,10 @@ def login():
 
 
 
-        erro = "Email ou senha incorretos."
+        if credenciais_validas and not horario_ok:
+            erro = "Acesso fora dos dias ou horários autorizados."
+        else:
+            erro = "Email ou senha incorretos."
 
     return render_template_string("""
         <!DOCTYPE html>
@@ -3011,11 +4228,120 @@ border-radius: 18px;
     """, erro=erro)
 
 # ==========================================
+# TROCA OBRIGATORIA DE SENHA
+# ==========================================
+
+@app.route("/alterar-senha", methods=["GET", "POST"])
+def alterar_senha_primeiro_acesso():
+    from hmac import compare_digest
+    from secrets import token_urlsafe
+
+    empresa_id = session.get("empresa_id")
+    usuario_id = session.get("usuario_id")
+    if not empresa_id or not usuario_id:
+        session.clear()
+        return redirect(url_for("login"))
+
+    conexao = conectar()
+    usuario = conexao.execute("""
+        SELECT deve_alterar_senha FROM usuarios
+        WHERE id = ? AND empresa_id = ? AND ativo = 1
+    """, (usuario_id, empresa_id)).fetchone()
+    if usuario is None:
+        conexao.close()
+        session.clear()
+        return redirect(url_for("login"))
+    if not usuario["deve_alterar_senha"]:
+        conexao.close()
+        if session.get("acesso_personalizado"):
+            destinos = (
+                ("painel_tv", "painel_comercial_tv"),
+                ("visao_geral", "inicio"),
+                ("comercial", "vendas"),
+                ("estoque_consulta", "estoque_consulta"),
+                ("logistica", "produtos"),
+                ("rh", "recursos_humanos"),
+                ("financeiro", "fluxo_caixa"),
+            )
+            for modulo, endpoint in destinos:
+                if modulo in session.get("modulos", []):
+                    return redirect(url_for(endpoint))
+        if session.get("perfil") == "Logistica":
+            return redirect(url_for("produtos"))
+        if session.get("perfil") == "Comercial":
+            return redirect(url_for("vendas"))
+        return redirect(url_for("inicio"))
+
+    token = session.get("csrf_troca_senha")
+    if not token:
+        token = token_urlsafe(32)
+        session["csrf_troca_senha"] = token
+
+    erro = None
+    if request.method == "POST":
+        token_enviado = request.form.get("csrf_token", "")
+        if not token_enviado or not compare_digest(token, token_enviado):
+            conexao.close()
+            return "Solicitação não autorizada.", 403
+
+        nova_senha = request.form.get("nova_senha", "")
+        confirmar_senha = request.form.get("confirmar_senha", "")
+        if len(nova_senha) < 10:
+            erro = "A nova senha precisa ter pelo menos 10 caracteres."
+        elif nova_senha != confirmar_senha:
+            erro = "A confirmação da senha não corresponde."
+        else:
+            conexao.execute("""
+                UPDATE usuarios
+                SET senha_hash = ?, deve_alterar_senha = 0
+                WHERE id = ? AND empresa_id = ?
+            """, (generate_password_hash(nova_senha), usuario_id, empresa_id))
+            conexao.commit()
+            conexao.close()
+            session["deve_alterar_senha"] = False
+            session.pop("csrf_troca_senha", None)
+            if session.get("acesso_personalizado"):
+                destinos = (
+                    ("painel_tv", "painel_comercial_tv"),
+                    ("visao_geral", "inicio"),
+                    ("comercial", "vendas"),
+                    ("estoque_consulta", "estoque_consulta"),
+                    ("logistica", "produtos"),
+                    ("rh", "recursos_humanos"),
+                    ("financeiro", "fluxo_caixa"),
+                )
+                for modulo, endpoint in destinos:
+                    if modulo in session.get("modulos", []):
+                        return redirect(url_for(endpoint))
+            if session.get("perfil") == "Logistica":
+                return redirect(url_for("produtos"))
+            if session.get("perfil") == "Comercial":
+                return redirect(url_for("vendas"))
+            return redirect(url_for("inicio"))
+
+    conexao.close()
+    return render_template(
+        "alterar_senha.html", csrf_token=token, erro=erro
+    )
+
+
+# ==========================================
 # SAIR DO SISTEMA
 # ==========================================
 
 @app.route("/logout", methods=["POST"])
 def logout():
+    usuario_sessao_id = session.get("usuario_sessao_id")
+    if usuario_sessao_id:
+        conexao = conectar()
+        agora_texto = agora_sgf().isoformat(timespec="seconds")
+        conexao.execute("""
+            UPDATE usuario_sessoes
+            SET fim_em = ?, ultima_atividade = ?, motivo_fim = 'Logout pelo usuário'
+            WHERE id = ? AND fim_em IS NULL
+        """, (agora_texto, agora_texto, usuario_sessao_id))
+        conexao.commit()
+        conexao.close()
     session.clear()
     return redirect(url_for("login"))
 
