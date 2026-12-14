@@ -90,7 +90,7 @@ td {
             
 
 <!-- Cabeçalho padrão SGF - Vendas -->
-<div style="
+<div class="marca-dagua-kebos" style="
     display:flex;
     justify-content:space-between;
     align-items:center;
@@ -202,7 +202,24 @@ td {
     </div>
 
 </div>
-{% if session.get("perfil") in ("Proprietario", "Financeiro") %}
+{% if metas_vendas %}
+<section style="background:#FFFFFF;border:1px solid #DCE3EC;border-radius:12px;padding:20px;margin:0 0 24px;">
+    <div style="background:#E8EEF5;border-radius:5px;padding:12px 15px;margin-bottom:14px;">
+        <h2 style="margin:0 0 4px;color:#1E3A5F;font-size:19px;">Metas de Vendas — {{ mes }}</h2>
+        <p style="margin:0;color:#718096;font-size:13px;">{% if pode_escolher_vendedor %}Faturamento do setor neste mês{% else %}Seu faturamento neste mês{% endif %}: <strong>{{ faturamento_mes|moeda_br }}</strong></p>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+        {% for nivel in (1, 2, 3) %}
+        <div style="padding:14px;border:1px solid #DCE3EC;border-radius:8px;background:#F8FAFC;">
+            <strong>{{ nivel }}ª meta</strong><br>
+            <span style="color:#17365D;font-size:17px;font-weight:bold;">{{ metas_vendas['vendas_meta_' ~ nivel]|moeda_br }}</span><br>
+            <small style="color:{% if faturamento_mes >= metas_vendas['vendas_meta_' ~ nivel] %}#237747{% else %}#64748B{% endif %};font-weight:bold;">{% if faturamento_mes >= metas_vendas['vendas_meta_' ~ nivel] %}Atingida{% else %}Em andamento{% endif %}</small>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+{% if 'vendas' in session.get('modulos', []) %}
 
 
 <div style="
@@ -236,7 +253,7 @@ td {
             margin:0;
             font-size:13px;
         ">
-            Selecione o cliente, o produto e o vendedor responsável. A regra de comissão é definida no RH.
+            Selecione o cliente e o produto para registrar sua venda. A regra de comissão é definida no RH.
         </p>
 
     </div>
@@ -266,7 +283,7 @@ td {
     </select>
 </div>   
 
-      {% if vendedores %}
+      {% if vendedores and pode_escolher_vendedor %}
     <div>
     <label for="vendedor_id"><strong>Vendedor responsável</strong></label>
     <select id="vendedor_id" name="vendedor_id" required
@@ -282,6 +299,11 @@ td {
     </small>
     {% endif %}
 </div>
+    {% endif %}
+
+    {% if not pode_escolher_vendedor and vendedor_logado %}
+    <input type="hidden" name="vendedor_id" value="{{ session.get('colaborador_id') }}">
+    <p style="margin:0 0 12px;color:#46566A;font-size:13px;"><strong>Vendedor responsável:</strong> {{ vendedor_logado }}</p>
     {% endif %}
 
     <div>

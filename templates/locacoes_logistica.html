@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Expedição de locações - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+    .expedicao-pagina { color:#263445; }
+    .expedicao-topo,.locacao-expedicao { background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:20px; margin-bottom:18px; }
+    .expedicao-topo { background:#C5D5E8; border:0; }
+    .expedicao-topo h1 { margin:0 0 5px; color:#1E293B; font-size:22px; }
+    .expedicao-topo p { margin:0; color:#46566A; font-size:13px; }
+    .locacao-expedicao h2 { margin:0 0 10px; color:#17365D; font-size:18px; }
+    .dados-expedicao { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px 16px; color:#475569; font-size:13px; }
+    .form-expedicao { display:flex; gap:10px; align-items:end; flex-wrap:wrap; margin-top:14px; }
+    .form-expedicao label { display:block; font-size:12px; font-weight:bold; margin-bottom:5px; }
+    .form-expedicao input { padding:9px 10px; border:1px solid #B8CADD; border-radius:6px; }
+    .form-expedicao button { background:#17365D; color:white; border:0; border-radius:6px; padding:10px 14px; font-weight:bold; cursor:pointer; }
+</style>
+{% endblock %}
+{% block conteudo %}
+<main class="expedicao-pagina">
+    <header class="expedicao-topo marca-dagua-kebos"><h1>Expedição de locações</h1><p>Equipamentos liberados pelo laboratório e prontos para transporte.</p></header>
+    {% for registro in registros %}
+    <section class="locacao-expedicao">
+        <h2>Locação {{ registro['id'] }} · {{ registro['cliente'] }}</h2>
+        <div class="dados-expedicao">
+            <div><strong>Equipamento:</strong> {{ registro['equipamento'] }}</div>
+            <div><strong>Número de série:</strong> {{ registro['numero_serie'] or 'Não informado' }}</div>
+            <div><strong>Telefone:</strong> {{ registro['telefone'] or 'Não informado' }}</div>
+            <div><strong>Endereço:</strong> {{ registro['endereco'] or 'Não informado' }}</div>
+            <div><strong>Retirada prevista:</strong> {{ registro['data_retirada']|data_br }}</div>
+            <div><strong>Devolução prevista:</strong> {{ registro['data_prevista_devolucao']|data_br }}</div>
+            <div><strong>Etapa:</strong> {{ registro['etapa_operacional'] }}</div>
+            {% if registro['data_despacho'] %}<div><strong>Despachada em:</strong> {{ registro['data_despacho']|data_br }}</div>{% endif %}
+        </div>
+        {% if registro['etapa_operacional'] != 'Entregue' %}
+        <form method="post" action="{{ url_for('atualizar_etapa_locacao', locacao_id=registro['id']) }}" class="form-expedicao">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="etapa" value="{{ 'Despachada' if registro['etapa_operacional'] == 'Pronta para transporte' else 'Entregue' }}">
+            <div><label for="transp-{{ registro['id'] }}">Transportadora</label><input id="transp-{{ registro['id'] }}" name="transportadora" maxlength="150" value="{{ registro['transportadora'] or '' }}"></div>
+            <div><label for="rastreio-{{ registro['id'] }}">Código de rastreio</label><input id="rastreio-{{ registro['id'] }}" name="codigo_rastreamento" maxlength="150" value="{{ registro['codigo_rastreamento'] or '' }}"></div>
+            <button type="submit">{{ 'Registrar despacho' if registro['etapa_operacional'] == 'Pronta para transporte' else 'Confirmar entrega' }}</button>
+        </form>
+        {% endif %}
+    </section>
+    {% else %}
+    <section class="locacao-expedicao">Nenhuma locação está liberada para transporte.</section>
+    {% endfor %}
+</main>
+{% endblock %}

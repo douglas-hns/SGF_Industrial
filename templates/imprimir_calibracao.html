@@ -8,7 +8,8 @@
         * { box-sizing:border-box; }
         body { margin:0; padding:32px; font-family:Arial,sans-serif; color:#263445; background:#F1F4F9; }
         .folha { max-width:850px; margin:auto; padding:34px; background:#FFFFFF; border:1px solid #DCE3EC; border-radius:10px; }
-        header { padding-bottom:18px; border-bottom:3px solid #17365D; }
+        header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding-bottom:18px; border-bottom:3px solid #17365D; }
+        .logo-kebos { display:block; width:220px; max-width:42%; height:auto; object-fit:contain; }
         header h1 { margin:0 0 5px; color:#17365D; font-size:24px; }
         header p { margin:0; color:#64748B; font-size:13px; }
         h2 { margin:24px 0 12px; color:#17365D; font-size:16px; }
@@ -21,7 +22,7 @@
         .assinaturas div { padding-top:8px; border-top:1px solid #475569; font-size:12px; }
         .acoes { display:flex; justify-content:flex-end; margin:0 auto 15px; max-width:850px; }
         button { padding:10px 16px; background:#17365D; color:#FFFFFF; border:0; border-radius:6px; font-weight:bold; cursor:pointer; }
-        @media(max-width:600px) { body { padding:12px; } .folha { padding:20px; } .dados { grid-template-columns:1fr; } }
+        @media(max-width:600px) { body { padding:12px; } .folha { padding:20px; } .dados { grid-template-columns:1fr; } .folha header { display:block; } .logo-kebos { width:180px; max-width:100%; margin-bottom:12px; } }
         @media print { body { padding:0; background:#FFFFFF; } .folha { max-width:none; padding:0; border:0; border-radius:0; } .acoes { display:none; } }
     </style>
 </head>
@@ -29,8 +30,11 @@
     <div class="acoes"><button type="button" onclick="window.print()">Imprimir ficha</button></div>
     <article class="folha">
         <header>
-            <h1>SGF Industrial</h1>
-            <p>Registro do serviço de calibração</p>
+            <div>
+                <h1>SGF Industrial</h1>
+                <p>Registro do serviço de calibração</p>
+            </div>
+            <img class="logo-kebos" src="{{ url_for('static', filename='kebos-logo.png') }}" alt="Kebos — Soluções para espaços confinados">
         </header>
         <h2>Dados do atendimento</h2>
         <section class="dados">

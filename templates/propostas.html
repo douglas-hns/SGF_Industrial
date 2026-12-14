@@ -15,8 +15,10 @@
     .form-proposta-grid input, .form-proposta-grid select, .form-proposta-grid textarea, .item-proposta input, .item-proposta select { width:100%; box-sizing:border-box; padding:9px 11px; border:1px solid #B8CADD; border-radius:6px; font:inherit; }
     .form-proposta-grid textarea { min-height:72px; resize:vertical; }
     .campo-proposta-inteiro { grid-column:1 / -1; }
-    .itens-proposta { overflow-x:auto; }
-    .item-proposta { display:grid; grid-template-columns:minmax(150px,1fr) minmax(180px,1.5fr) 110px 145px 38px; gap:9px; align-items:center; margin-bottom:9px; min-width:700px; }
+    .itens-proposta-scroll { overflow-x:auto; }
+    .cabecalho-itens-proposta { display:grid; grid-template-columns:minmax(150px,1fr) minmax(180px,1.5fr) 90px 130px 95px 38px; gap:9px; min-width:790px; margin:0 0 6px; color:#46566A; font-size:11px; font-weight:bold; }
+    .itens-proposta { min-width:790px; }
+    .item-proposta { display:grid; grid-template-columns:minmax(150px,1fr) minmax(180px,1.5fr) 90px 130px 95px 38px; gap:9px; align-items:center; margin-bottom:9px; min-width:790px; }
     .item-proposta button { border:0; color:#fff; background:#B42318; border-radius:6px; padding:9px; cursor:pointer; }
     .acoes-proposta { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:16px; }
     .acoes-proposta button, .botao-proposta { display:inline-block; padding:10px 16px; border:0; border-radius:6px; background:#17365D; color:white; font-weight:bold; text-decoration:none; cursor:pointer; }
@@ -31,11 +33,12 @@
 {% endblock %}
 {% block conteudo %}
 <div class="propostas-pagina">
-    <header class="cabecalho-propostas">
+    <header class="cabecalho-propostas marca-dagua-kebos">
         <h1>Propostas comerciais</h1>
         <p>Monte uma proposta para o cliente, acompanhe o andamento e imprima ou salve em PDF.</p>
     </header>
 
+    {% if pode_criar_proposta %}
     <section class="cartao-propostas">
         <div class="titulo-proposta">
             <h2>Nova proposta</h2>
@@ -60,8 +63,12 @@
                 </div>
                 <div class="campo-proposta-inteiro">
                     <label>Itens da proposta</label>
-                    <div class="itens-proposta" id="itens-proposta"></div>
+                    <div class="itens-proposta-scroll">
+                        <div class="cabecalho-itens-proposta" aria-hidden="true"><span>Produto</span><span>Descrição</span><span>Quantidade</span><span>Preço base</span><span>Desconto (%)</span><span></span></div>
+                        <div class="itens-proposta" id="itens-proposta"></div>
+                    </div>
                     <button class="botao-proposta botao-secundario-proposta" type="button" id="adicionar-item-proposta">Adicionar item</button>
+                    <p style="margin:12px 0 0;text-align:right;color:#17365D;font-weight:bold;">Total estimado: <span id="total-proposta">R$ 0,00</span></p>
                 </div>
                 <div>
                     <label for="prazo-entrega-proposta">Prazo de entrega/execução</label>
@@ -80,22 +87,30 @@
         </form>
         {% endif %}
     </section>
+    {% endif %}
 
     <section class="cartao-propostas">
         <div class="titulo-proposta"><h2>Propostas cadastradas</h2><p>{{ propostas|length }} proposta(s)</p></div>
         <div style="overflow-x:auto;">
             <table class="tabela-propostas">
-                <thead><tr><th>Número</th><th>Data</th><th>Cliente</th><th>Validade</th><th>Valor</th><th>Situação</th><th>Ação</th></tr></thead>
+                <thead><tr><th>Número</th><th>Data</th><th>Cliente</th><th>Validade</th><th>Valor</th><th>Análise financeira</th><th>Situação</th><th>Ação</th></tr></thead>
                 <tbody>
                 {% for proposta in propostas %}
                     <tr>
                         <td>{{ proposta['numero'] }}</td><td>{{ proposta['criada_em']|data_br }}</td>
                         <td>{{ proposta['cliente'] }}</td><td>{{ proposta['validade']|data_br if proposta['validade'] else '—' }}</td>
-                        <td>{{ proposta['valor_total']|moeda_br }}</td><td><span class="status-proposta">{{ proposta['situacao'] }}</span></td>
-                        <td><a class="botao-proposta" href="{{ url_for('visualizar_proposta', id=proposta['id']) }}">Abrir / imprimir</a></td>
+                        <td>{{ proposta['valor_total']|moeda_br }}</td><td><span class="status-proposta">{{ proposta['situacao_financeira'] }}</span></td><td><span class="status-proposta">{{ proposta['situacao'] }}</span></td>
+                        <td>
+                            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                                <a class="botao-proposta" href="{{ url_for('visualizar_proposta', id=proposta['id']) }}">Abrir / imprimir</a>
+                                {% if pode_criar_proposta and proposta['situacao_financeira'] == 'Reprovada' and proposta['situacao'] == 'Revisão necessária' %}
+                                <a class="botao-proposta botao-secundario-proposta" href="{{ url_for('revisar_proposta', id=proposta['id']) }}">Revisar</a>
+                                {% endif %}
+                            </div>
+                        </td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="7" style="text-align:center;">Nenhuma proposta cadastrada.</td></tr>
+                    <tr><td colspan="8" style="text-align:center;">Nenhuma proposta cadastrada.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>
@@ -111,7 +126,8 @@
         </select>
         <input name="descricao[]" maxlength="200" placeholder="Descrição do produto/serviço" required>
         <input name="quantidade[]" type="number" min="0.01" step="0.01" value="1" aria-label="Quantidade" required>
-        <input name="preco_unitario[]" inputmode="decimal" placeholder="Preço unitário" required>
+        <input name="preco_unitario[]" inputmode="decimal" placeholder="Preço base" aria-label="Preço base" required>
+        <input name="desconto_percentual[]" type="number" min="0" max="100" step="0.01" value="0" placeholder="Desconto %" aria-label="Desconto percentual">
         <button type="button" aria-label="Remover item">×</button>
     </div>
 </template>
@@ -120,7 +136,26 @@
     const lista = document.getElementById("itens-proposta");
     const modelo = document.getElementById("modelo-item-proposta");
     const adicionar = document.getElementById("adicionar-item-proposta");
-    if (!lista || !modelo || !adicionar) return;
+    const total = document.getElementById("total-proposta");
+    if (!lista || !modelo || !adicionar || !total) return;
+
+    const numero = (valor) => {
+        const texto = (valor || "0").trim();
+        return Number(texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto);
+    };
+    const moeda = (valor) => valor.toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
+    function atualizarTotal() {
+        let soma = 0;
+        lista.querySelectorAll(".item-proposta").forEach((item) => {
+            const quantidade = numero(item.querySelector('[name="quantidade[]"]').value);
+            const preco = numero(item.querySelector('[name="preco_unitario[]"]').value);
+            const desconto = numero(item.querySelector('[name="desconto_percentual[]"]').value);
+            if ([quantidade, preco, desconto].every(Number.isFinite)) {
+                soma += quantidade * preco * (100 - desconto) / 100;
+            }
+        });
+        total.textContent = moeda(soma);
+    }
 
     function novoItem() {
         const item = modelo.content.firstElementChild.cloneNode(true);
@@ -133,14 +168,18 @@
             descricao.value = opcao.dataset.nome || descricao.value;
             const numero = Number(opcao.dataset.preco);
             if (Number.isFinite(numero)) preco.value = numero.toFixed(2).replace(".", ",");
+            atualizarTotal();
         });
+        item.querySelectorAll("input").forEach((campo) => campo.addEventListener("input", atualizarTotal));
         item.querySelector("button").addEventListener("click", () => {
             if (lista.children.length > 1) item.remove();
             else {
                 produto.value = ""; descricao.value = "";
                 item.querySelector('[name="quantidade[]"]').value = "1";
                 preco.value = "";
+                item.querySelector('[name="desconto_percentual[]"]').value = "0";
             }
+            atualizarTotal();
         });
         lista.appendChild(item);
     }

@@ -37,6 +37,19 @@ def criar_tabelas():
         )
     """)
 
+    colunas_clientes = {
+        coluna["name"]
+        for coluna in cursor.execute("PRAGMA table_info(clientes)").fetchall()
+    }
+    if "cliente_vendas" not in colunas_clientes:
+        cursor.execute(
+            "ALTER TABLE clientes ADD COLUMN cliente_vendas INTEGER NOT NULL DEFAULT 1"
+        )
+    if "cliente_locacoes" not in colunas_clientes:
+        cursor.execute(
+            "ALTER TABLE clientes ADD COLUMN cliente_locacoes INTEGER NOT NULL DEFAULT 1"
+        )
+
       # Tabela de produtos
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS produtos (
@@ -129,6 +142,17 @@ def criar_tabelas():
     ]
     if "colaborador_id" not in colunas_locacoes:
         cursor.execute("ALTER TABLE locacoes ADD COLUMN colaborador_id INTEGER")
+    colunas_locacoes = {
+        coluna["name"] for coluna in cursor.execute("PRAGMA table_info(locacoes)").fetchall()
+    }
+    for coluna, tipo in (
+        ("etapa_operacional", "TEXT NOT NULL DEFAULT 'Em operação'"),
+        ("transportadora", "TEXT"),
+        ("codigo_rastreamento", "TEXT"),
+        ("data_despacho", "TEXT"),
+    ):
+        if coluna not in colunas_locacoes:
+            cursor.execute(f"ALTER TABLE locacoes ADD COLUMN {coluna} {tipo}")
 
     # Registros de calibração de equipamentos recebidos dos clientes
     cursor.execute("""
@@ -149,11 +173,17 @@ def criar_tabelas():
             proxima_calibracao TEXT,
             numero_certificado TEXT,
             observacoes TEXT,
+            locacao_id INTEGER,
             criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (empresa_id) REFERENCES empresas(id),
             FOREIGN KEY (cliente_id) REFERENCES clientes(id)
         )
     """)
+    colunas_calibracoes = {
+        coluna["name"] for coluna in cursor.execute("PRAGMA table_info(calibracoes)").fetchall()
+    }
+    if "locacao_id" not in colunas_calibracoes:
+        cursor.execute("ALTER TABLE calibracoes ADD COLUMN locacao_id INTEGER")
     cursor.execute("""
         CREATE INDEX IF NOT EXISTS idx_calibracoes_empresa_data
         ON calibracoes (empresa_id, data_entrada)
@@ -511,6 +541,53 @@ def criar_tabelas():
             FOREIGN KEY (empresa_id) REFERENCES empresas(id),
             FOREIGN KEY (proposta_id) REFERENCES propostas(id),
             FOREIGN KEY (produto_id) REFERENCES produtos(id)
+        )
+    """)
+
+    colunas_propostas = {
+        coluna["name"]
+        for coluna in cursor.execute("PRAGMA table_info(propostas)").fetchall()
+    }
+    for coluna, tipo in (
+        ("situacao_financeira", "TEXT NOT NULL DEFAULT 'Aguardando análise'"),
+        ("condicoes_aprovadas", "TEXT"),
+        ("financeiro_responsavel", "TEXT"),
+        ("financeiro_decidido_em", "TEXT"),
+        ("etapa_logistica", "TEXT"),
+        ("transportadora", "TEXT"),
+        ("codigo_rastreamento", "TEXT"),
+        ("data_despacho", "TEXT"),
+    ):
+        if coluna not in colunas_propostas:
+            cursor.execute(f"ALTER TABLE propostas ADD COLUMN {coluna} {tipo}")
+
+    colunas_itens_proposta = {
+        coluna["name"]
+        for coluna in cursor.execute("PRAGMA table_info(itens_proposta)").fetchall()
+    }
+    if "preco_referencia" not in colunas_itens_proposta:
+        cursor.execute(
+            "ALTER TABLE itens_proposta ADD COLUMN preco_referencia REAL NOT NULL DEFAULT 0"
+        )
+    if "desconto_percentual" not in colunas_itens_proposta:
+        cursor.execute(
+            "ALTER TABLE itens_proposta ADD COLUMN desconto_percentual REAL NOT NULL DEFAULT 0"
+        )
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS metas_comerciais (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            vendas_meta_1 REAL NOT NULL DEFAULT 0,
+            vendas_meta_2 REAL NOT NULL DEFAULT 0,
+            vendas_meta_3 REAL NOT NULL DEFAULT 0,
+            locacoes_meta_1 REAL NOT NULL DEFAULT 0,
+            locacoes_meta_2 REAL NOT NULL DEFAULT 0,
+            locacoes_meta_3 REAL NOT NULL DEFAULT 0,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, competencia),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id)
         )
     """)
 

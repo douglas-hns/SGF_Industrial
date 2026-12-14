@@ -37,7 +37,7 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
 {% endblock %}
 {% block conteudo %}
 <div class="container">
-    <div class="topo">
+    <div class="topo marca-dagua-kebos">
         <div>
             <h1>{% if secao == 'colaboradores' %}Colaboradores{% elif secao == 'ponto_beneficios' %}Ponto e benefícios{% elif secao == 'comissoes' %}Comissões{% elif secao == 'pagamentos' %}Pagamentos{% else %}Recursos Humanos{% endif %}</h1>
             <p class="subtitulo">{% if secao == 'colaboradores' %}Cadastre, consulte e atualize os dados dos colaboradores.{% elif secao == 'ponto_beneficios' %}Organize os resumos mensais de ponto e os benefícios individuais.{% elif secao == 'comissoes' %}Configure, confira e lance os pagamentos das comissões.{% elif secao == 'pagamentos' %}Registre os valores finais informados pela contabilidade e acompanhe os pagamentos mensais dos colaboradores.{% else %}Escolha uma área para continuar no módulo de Recursos Humanos.{% endif %}</p>

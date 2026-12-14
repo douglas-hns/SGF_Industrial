@@ -29,7 +29,7 @@ input:focus,select:focus { outline:none; border-color:#2864A5; box-shadow:0 0 0 
 {% endblock %}
 {% block conteudo %}
 <div class="container">
-        <div class="topo">
+        <div class="topo marca-dagua-kebos">
             <div>
                 <h1>Editar cliente</h1>
                 <p class="subtitulo">
@@ -58,8 +58,12 @@ input:focus,select:focus { outline:none; border-color:#2864A5; box-shadow:0 0 0 
 
                     <div class="campo">
                         <label for="documento">CPF/CNPJ</label>
-                        <input id="documento" name="documento"
-                               value="{{ cliente['documento'] or '' }}">
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            <input id="documento" name="documento" maxlength="18" inputmode="numeric"
+                                   value="{{ cliente['documento'] or '' }}" style="margin:0;">
+                            <button type="button" id="consultar-cnpj" style="white-space:nowrap;background:#E8EEF5;color:#17365D;border:1px solid #DCE3EC;border-radius:6px;padding:9px 12px;font-weight:600;cursor:pointer;">Consultar CNPJ</button>
+                        </div>
+                        <small id="status-cnpj" aria-live="polite" style="color:#64748B;min-height:16px;"></small>
                     </div>
 
                     <div class="campo">
@@ -79,6 +83,16 @@ input:focus,select:focus { outline:none; border-color:#2864A5; box-shadow:0 0 0 
                         <input id="endereco" name="endereco"
                                value="{{ cliente['endereco'] or '' }}">
                     </div>
+                    <div class="campo campo-completo">
+                        <label>Setores associados</label>
+                        {% if pode_vendas and pode_locacoes %}
+                        <div style="display:flex;gap:16px;flex-wrap:wrap;padding:11px 13px;background:#F4F7FB;border:1px solid #DCE3EC;border-radius:7px;">
+                            <label style="display:flex;align-items:center;gap:7px;font-weight:normal;"><input type="checkbox" name="cliente_vendas" value="1" {% if cliente['cliente_vendas'] %}checked{% endif %}> Vendas</label>
+                            <label style="display:flex;align-items:center;gap:7px;font-weight:normal;"><input type="checkbox" name="cliente_locacoes" value="1" {% if cliente['cliente_locacoes'] %}checked{% endif %}> Locações</label>
+                        </div>
+                        {% else %}
+                        <p style="margin:0;color:#64748B;">{% if pode_vendas %}Vendas{% else %}Locações{% endif %}</p>
+                        {% endif %}
                 </div>
 
                 <div class="acoes">
@@ -93,4 +107,54 @@ input:focus,select:focus { outline:none; border-color:#2864A5; box-shadow:0 0 0 
             </form>
         </div>
     </div>
+<script>
+(() => {
+    const documento = document.getElementById("documento");
+    const nome = document.getElementById("nome");
+    const telefone = document.getElementById("telefone");
+    const email = document.getElementById("email");
+    const endereco = document.getElementById("endereco");
+    const botao = document.getElementById("consultar-cnpj");
+    const status = document.getElementById("status-cnpj");
+
+    botao.addEventListener("click", async () => {
+        const cnpj = documento.value.replace(/\D/g, "");
+        if (cnpj.length !== 14) {
+            status.textContent = "Informe um CNPJ válido com 14 números.";
+            status.style.color = "#B42318";
+            return;
+        }
+
+        botao.disabled = true;
+        status.textContent = "Consultando dados cadastrais...";
+        status.style.color = "#64748B";
+        try {
+            const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
+            if (!resposta.ok) throw new Error("CNPJ não localizado ou serviço indisponível.");
+            const dados = await resposta.json();
+            nome.value = dados.razao_social || dados.nome_fantasia || nome.value;
+            telefone.value = dados.ddd_telefone_1 || dados.ddd_telefone_2 || telefone.value;
+            email.value = dados.email || email.value;
+            const partes = [
+                dados.descricao_tipo_de_logradouro,
+                dados.logradouro,
+                dados.numero,
+                dados.complemento,
+                dados.bairro,
+                dados.municipio,
+                dados.uf,
+                dados.cep ? `CEP ${dados.cep}` : ""
+            ].filter(Boolean);
+            endereco.value = partes.join(", ");
+            status.textContent = "Dados encontrados. Confira as informações antes de salvar.";
+            status.style.color = "#237747";
+        } catch (erro) {
+            status.textContent = erro.message || "Não foi possível consultar agora; edite os dados manualmente.";
+            status.style.color = "#B42318";
+        } finally {
+            botao.disabled = false;
+        }
+    });
+})();
+</script>
 {% endblock %}

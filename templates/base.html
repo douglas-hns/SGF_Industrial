@@ -63,13 +63,27 @@
         }
 
         .dashboard-vendas {
-            background:#FFFFFF;
+            position:relative;
+            isolation:isolate;
+            overflow:hidden;
+            background-color:#FFFFFF;
+            background-image:none;
             border:1px solid #DCE3EC;
             border-radius:12px;
             padding:22px;
             margin:0 0 22px;
             box-shadow:0 4px 14px rgba(23,54,93,0.05);
         }
+        .dashboard-vendas::after {
+            content:"";
+            position:absolute;
+            inset:0;
+            background:url("{{ url_for('static', filename='kebos-logo.png') }}") center / contain no-repeat;
+            opacity:.10;
+            pointer-events:none;
+            z-index:2;
+        }
+        .dashboard-vendas > * { position:relative; z-index:1; }
         .dashboard-vendas-cabecalho {
             display:flex;
             justify-content:space-between;
@@ -90,8 +104,8 @@
         .dashboard-metrica--locacoes { background:#FFF7ED; border-left-color:#EA580C; }
         .dashboard-metrica--comercializado { background:#EEF2FF; border-left-color:#4F46E5; }
         .dashboard-metrica--recebido { background:#ECFDF5; border-left-color:#16A34A; }
-        .dashboard-metrica span { display:block; color:#718096; font-size:12px; margin-bottom:6px; }
-        .dashboard-metrica strong { color:#17365D; font-size:19px; }
+        .dashboard-metrica span { display:block; color:#526274; font-size:12px; margin-bottom:6px; }
+        .dashboard-metrica strong { color:#102A4C; font-size:19px; }
         .dashboard-grafico-scroll { overflow-x:auto; }
         .dashboard-grafico { min-width:650px; height:190px; display:grid; grid-template-columns:repeat(31,minmax(12px,1fr)); gap:5px; align-items:end; padding:12px 4px 0; border-bottom:1px solid #D5DFEA; }
         .dashboard-dia { height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:5px; }
@@ -266,6 +280,44 @@
     </style>
 
     {% block estilos %}{% endblock %}
+    <style>
+        .marca-dagua-kebos {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+            padding-left: 205px !important;
+        }
+        .marca-dagua-kebos::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 16px;
+            width: 175px;
+            height: 60px;
+            transform: translateY(-50%);
+            background: url("{{ url_for('static', filename='kebos-logo.png') }}") center / contain no-repeat;
+            opacity: 1;
+            mix-blend-mode: multiply;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .marca-dagua-kebos > * {
+            position: relative;
+            z-index: 1;
+        }
+        @media (max-width: 650px) {
+            .marca-dagua-kebos {
+                padding-left: 120px !important;
+            }
+            .marca-dagua-kebos::after {
+                left: 8px;
+                width: 102px;
+                height: 42px;
+                background-size: contain;
+                opacity: 1;
+            }
+        }
+    </style>
 </head>
 
 <body>
@@ -325,18 +377,26 @@
 
     {% if session.get("acesso_personalizado") %}
 
-        {% if 'visao_geral' in session.get('modulos', []) %}
+        {% if 'visao_geral' in session.get('modulos', []) and 'supervisao_comercial' in session.get('modulos', []) %}
         <div class="menu-titulo">PRINCIPAL</div>
         <a href="/">Visão geral</a>
         {% endif %}
 
-        {% if 'comercial' in session.get('modulos', []) or 'painel_tv' in session.get('modulos', []) %}
+        {% if 'supervisao_comercial' in session.get('modulos', []) %}
+        <div class="menu-titulo">SUPERVISÃO</div>
+        <a href="/supervisao-comercial">Desempenho comercial</a>
+        {% endif %}
+
+        {% if ('vendas' in session.get('modulos', []) and session.get('perfil') != 'Financeiro') or ('locacoes' in session.get('modulos', []) and session.get('perfil') != 'Financeiro') or 'painel_tv' in session.get('modulos', []) %}
         <details class="menu-expansivel" {% if request.path in ('/clientes', '/vendas', '/locacoes', '/painel-comercial-tv') or request.path.startswith('/propostas') %}open{% endif %}>
             <summary>Comercial</summary>
-            {% if 'comercial' in session.get('modulos', []) %}
+            {% if 'vendas' in session.get('modulos', []) and session.get('perfil') != 'Financeiro' %}
             <a class="menu-subitem" href="/clientes">Clientes</a>
             <a class="menu-subitem" href="/vendas">Vendas</a>
             <a class="menu-subitem" href="/propostas">Propostas</a>
+            {% endif %}
+            {% if 'locacoes' in session.get('modulos', []) and session.get('perfil') != 'Financeiro' %}
+            {% if 'vendas' not in session.get('modulos', []) %}<a class="menu-subitem" href="/clientes">Clientes</a>{% endif %}
             <a class="menu-subitem" href="/locacoes">Locações</a>
             {% endif %}
             {% if 'painel_tv' in session.get('modulos', []) %}<a class="menu-subitem" href="/painel-comercial-tv">Modo TV</a>{% endif %}
@@ -344,7 +404,7 @@
         {% endif %}
 
         {% if 'estoque_consulta' in session.get('modulos', []) or 'logistica' in session.get('modulos', []) %}
-        <details class="menu-expansivel" {% if request.path in ('/estoque-consulta', '/produtos', '/movimentacoes-estoque', '/equipamentos', '/calibracoes') %}open{% endif %}>
+        <details class="menu-expansivel" {% if request.path in ('/estoque-consulta', '/produtos', '/movimentacoes-estoque', '/equipamentos', '/calibracoes', '/logistica/pedidos', '/logistica/locacoes') %}open{% endif %}>
             <summary>Estoque e logística</summary>
             {% if 'estoque_consulta' in session.get('modulos', []) %}<a class="menu-subitem" href="/estoque-consulta">Consultar estoque</a>{% endif %}
             {% if 'logistica' in session.get('modulos', []) %}
@@ -352,6 +412,8 @@
             <a class="menu-subitem" href="/calibracoes">Calibrações</a>
             <a class="menu-subitem" href="/produtos">Produtos</a>
             <a class="menu-subitem" href="/movimentacoes-estoque">Movimentações de estoque</a>
+            <a class="menu-subitem" href="/logistica/pedidos">Pedidos de vendas</a>
+            <a class="menu-subitem" href="/logistica/locacoes">Expedição de locações</a>
             {% endif %}
         </details>
         {% endif %}
@@ -367,13 +429,14 @@
         {% endif %}
 
         {% if 'financeiro' in session.get('modulos', []) %}
-        <details class="menu-expansivel" {% if request.path in ('/fluxo-caixa', '/contas-pagar', '/contas-receber', '/fechamento-mensal', '/fechamento-anual') %}open{% endif %}>
+        <details class="menu-expansivel" {% if request.path in ('/fluxo-caixa', '/contas-pagar', '/contas-receber', '/fechamento-mensal', '/fechamento-anual', '/financeiro/propostas') %}open{% endif %}>
             <summary>Financeiro</summary>
             <a class="menu-subitem" href="/fluxo-caixa">Fluxo de caixa</a>
             <a class="menu-subitem" href="/contas-pagar">Contas a pagar</a>
             <a class="menu-subitem" href="/contas-receber">Contas a receber</a>
             <a class="menu-subitem" href="/fechamento-mensal">Fechamento mensal</a>
             <a class="menu-subitem" href="/fechamento-anual">Fechamento anual</a>
+            <a class="menu-subitem" href="/financeiro/propostas">Analisar propostas</a>
         </details>
         {% endif %}
 
@@ -382,26 +445,32 @@
         {% if session.get("perfil") == "Proprietario" %}
         <div class="menu-titulo">ÁREA DO ADMINISTRADOR</div>
         <a class="menu-subitem" href="/rh/acessos">Acessos ao sistema</a>
+        <a class="menu-subitem" href="/metas-comerciais">Metas comerciais</a>
         {% endif %}
 
         <div class="menu-titulo">PRINCIPAL</div>
-        <a href="/">Visão geral</a>
+        {% if session.get("perfil") == "Proprietario" or 'supervisao_comercial' in session.get('modulos', []) %}<a href="/">Visão geral</a>{% endif %}
 
+        {% if session.get("perfil") == "Proprietario" or 'supervisao_comercial' in session.get('modulos', []) %}
         <details class="menu-expansivel" {% if request.path in ('/clientes', '/vendas', '/locacoes') or request.path.startswith('/propostas') %}open{% endif %}>
             <summary>Comercial</summary>
             <a class="menu-subitem" href="/clientes">Clientes</a>
             <a class="menu-subitem" href="/vendas">Vendas</a>
             <a class="menu-subitem" href="/propostas">Propostas</a>
             <a class="menu-subitem" href="/locacoes">Locações</a>
+            <a class="menu-subitem" href="/supervisao-comercial">Desempenho da equipe</a>
             {% if session.get("perfil") == "Proprietario" %}<a class="menu-subitem" href="/painel-comercial-tv">Modo TV</a>{% endif %}
         </details>
+        {% endif %}
 
-        <details class="menu-expansivel" {% if request.path in ('/equipamentos', '/calibracoes', '/produtos', '/movimentacoes-estoque') %}open{% endif %}>
+        <details class="menu-expansivel" {% if request.path in ('/equipamentos', '/calibracoes', '/produtos', '/movimentacoes-estoque', '/logistica/pedidos', '/logistica/locacoes') %}open{% endif %}>
             <summary>Logística</summary>
             <a class="menu-subitem" href="/equipamentos">Equipamentos</a>
             <a class="menu-subitem" href="/calibracoes">Calibrações</a>
             <a class="menu-subitem" href="/produtos">Produtos</a>
             <a class="menu-subitem" href="/movimentacoes-estoque">Movimentações de estoque</a>
+            <a class="menu-subitem" href="/logistica/pedidos">Pedidos de vendas</a>
+            <a class="menu-subitem" href="/logistica/locacoes">Expedição de locações</a>
         </details>
 
         <details class="menu-expansivel" {% if (request.path == '/rh' and request.args.get('secao')) or request.path.startswith('/rh/colaboradores/') %}open{% endif %}>
@@ -412,21 +481,26 @@
             <a class="menu-subitem" href="/rh?secao=pagamentos">Pagamentos</a>
         </details>
 
-        <details class="menu-expansivel" {% if request.path in ('/fluxo-caixa', '/contas-pagar', '/contas-receber', '/fechamento-mensal', '/fechamento-anual') %}open{% endif %}>
+        <details class="menu-expansivel" {% if request.path in ('/fluxo-caixa', '/contas-pagar', '/contas-receber', '/fechamento-mensal', '/fechamento-anual', '/financeiro/propostas') %}open{% endif %}>
             <summary>Financeiro</summary>
             <a class="menu-subitem" href="/fluxo-caixa">Fluxo de caixa</a>
             <a class="menu-subitem" href="/contas-pagar">Contas a pagar</a>
             <a class="menu-subitem" href="/contas-receber">Contas a receber</a>
             <a class="menu-subitem" href="/fechamento-mensal">Fechamento mensal</a>
             <a class="menu-subitem" href="/fechamento-anual">Fechamento anual</a>
+            <a class="menu-subitem" href="/financeiro/propostas">Analisar propostas</a>
         </details>
 
     {% elif session.get("perfil") == "Logistica" %}
 
-        <details class="menu-expansivel" {% if request.path in ('/produtos', '/movimentacoes-estoque') %}open{% endif %}>
+        <details class="menu-expansivel" {% if request.path in ('/produtos', '/movimentacoes-estoque', '/equipamentos', '/calibracoes', '/logistica/pedidos', '/logistica/locacoes') %}open{% endif %}>
             <summary>Logística</summary>
+            <a class="menu-subitem" href="/equipamentos">Equipamentos</a>
+            <a class="menu-subitem" href="/calibracoes">Calibrações</a>
             <a class="menu-subitem" href="/produtos">Produtos</a>
             <a class="menu-subitem" href="/movimentacoes-estoque">Movimentações de estoque</a>
+            <a class="menu-subitem" href="/logistica/pedidos">Pedidos de vendas</a>
+            <a class="menu-subitem" href="/logistica/locacoes">Expedição de locações</a>
         </details>
 
     {% elif session.get("perfil") == "Comercial" %}

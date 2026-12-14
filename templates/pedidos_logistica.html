@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block titulo %}Pedidos para expedição - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+    .expedicao-pagina { color:#263445; }
+    .expedicao-topo,.pedido-expedicao { background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:20px; margin-bottom:18px; }
+    .expedicao-topo { background:#C5D5E8; border:0; }
+    .expedicao-topo h1 { margin:0 0 5px; color:#1E293B; font-size:22px; }
+    .expedicao-topo p { margin:0; color:#46566A; font-size:13px; }
+    .pedido-expedicao h2 { margin:0 0 8px; color:#17365D; font-size:18px; }
+    .dados-pedido { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px 16px; color:#475569; font-size:13px; }
+    .lista-itens-pedido { margin:12px 0; padding:10px 14px; background:#F4F7FB; border-radius:7px; color:#334155; font-size:13px; }
+    .itens-separacao { list-style:none; margin:8px 0 0; padding:0; }
+    .item-separacao-pedido { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:8px 0; border-top:1px solid #DCE3EC; }
+    .item-separacao-pedido strong,.item-separacao-pedido small { display:block; }
+    .item-separacao-pedido small { margin-top:3px; color:#64748B; }
+    .saldo-pedido { color:#237747; font-size:12px; font-weight:bold; }
+    .falta-pedido { color:#B42318; font-size:12px; font-weight:bold; }
+    .sem-controle-pedido { color:#64748B; font-size:12px; }
+    .form-expedicao { display:flex; gap:10px; align-items:end; flex-wrap:wrap; margin-top:12px; }
+    .form-expedicao label { display:block; font-size:12px; font-weight:bold; margin-bottom:5px; }
+    .form-expedicao input,.form-expedicao select { padding:9px 10px; border:1px solid #B8CADD; border-radius:6px; }
+    .form-expedicao button { background:#17365D; color:#fff; border:0; border-radius:6px; padding:10px 14px; font-weight:bold; cursor:pointer; }
+</style>
+{% endblock %}
+{% block conteudo %}
+<main class="expedicao-pagina">
+    <header class="expedicao-topo marca-dagua-kebos"><h1>Pedidos para expedição</h1><p>Propostas aceitas pelo cliente aguardando separação, despacho ou entrega.</p></header>
+    {% for pedido in pedidos %}
+    <section class="pedido-expedicao">
+        <h2>{{ pedido['numero'] }} · {{ pedido['cliente'] }}</h2>
+        <div class="dados-pedido">
+            <div><strong>Telefone:</strong> {{ pedido['telefone'] or 'Não informado' }}</div>
+            <div><strong>Endereço:</strong> {{ pedido['endereco'] or 'Não informado' }}</div>
+            <div><strong>Etapa:</strong> {{ pedido['etapa_logistica'] or 'Aguardando separação' }}</div>
+            {% if pedido['data_despacho'] %}<div><strong>Despachado em:</strong> {{ pedido['data_despacho']|data_br }}</div>{% endif %}
+        </div>
+        <div class="lista-itens-pedido">
+            <strong>Itens para separar · saldo atual do estoque</strong>
+            <ul class="itens-separacao">
+                {% for item in itens_por_pedido[pedido['id']] %}
+                <li class="item-separacao-pedido">
+                    <div><strong>{{ item['descricao'] }}</strong><small>Quantidade pedida: {{ item['quantidade']|numero_br }}</small></div>
+                    {% if item['produto_id'] and item['estoque_disponivel'] is not none %}
+                        {% if item['quantidade'] <= item['estoque_disponivel'] %}
+                        <span class="saldo-pedido">Disponível: {{ item['estoque_disponivel']|numero_br }}</span>
+                        {% else %}
+                        <span class="falta-pedido">Faltam {{ (item['quantidade'] - item['estoque_disponivel'])|numero_br }} · saldo: {{ item['estoque_disponivel']|numero_br }}</span>
+                        {% endif %}
+                    {% elif item['produto_id'] %}
+                        <span class="sem-controle-pedido">Produto sem saldo de estoque cadastrado</span>
+                    {% else %}
+                        <span class="sem-controle-pedido">Item manual/serviço · sem controle de estoque</span>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% if pedido['etapa_logistica'] != 'Entregue' %}
+        <form method="post" action="{{ url_for('atualizar_logistica_proposta', id=pedido['id']) }}" class="form-expedicao">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div><label for="etapa-{{ pedido['id'] }}">Atualizar etapa</label><select id="etapa-{{ pedido['id'] }}" name="etapa">
+                {% if (pedido['etapa_logistica'] or 'Aguardando separação') == 'Aguardando separação' %}<option>Em separação</option>{% elif pedido['etapa_logistica'] == 'Em separação' %}<option>Despachada</option>{% elif pedido['etapa_logistica'] == 'Despachada' %}<option>Entregue</option>{% else %}<option>{{ pedido['etapa_logistica'] }}</option>{% endif %}
+            </select></div>
+            <div><label for="transportadora-{{ pedido['id'] }}">Transportadora</label><input id="transportadora-{{ pedido['id'] }}" name="transportadora" maxlength="150" value="{{ pedido['transportadora'] or '' }}"></div>
+            <div><label for="rastreio-{{ pedido['id'] }}">Código de rastreio</label><input id="rastreio-{{ pedido['id'] }}" name="codigo_rastreamento" maxlength="150" value="{{ pedido['codigo_rastreamento'] or '' }}"></div>
+            <button type="submit">Salvar etapa</button>
+        </form>
+        {% endif %}
+    </section>
+    {% else %}
+    <section class="pedido-expedicao">Nenhum pedido aceito está aguardando expedição.</section>
+    {% endfor %}
+</main>
+{% endblock %}

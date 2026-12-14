@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titulo %}Análise de propostas - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+    .analise-pagina { color:#263445; }
+    .analise-topo,.proposta-analise { background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:20px; margin-bottom:18px; }
+    .analise-topo { background:#C5D5E8; border:0; }
+    .analise-topo h1 { margin:0 0 5px; color:#1E293B; font-size:22px; }
+    .analise-topo p { margin:0; color:#46566A; font-size:13px; }
+    .proposta-analise h2 { margin:0 0 6px; color:#17365D; font-size:18px; }
+    .resumo-analise { color:#64748B; font-size:13px; margin-bottom:12px; }
+    .decisao-financeira { display:grid; grid-template-columns:minmax(250px,1fr) auto; align-items:end; gap:12px; }
+    .decisao-financeira label { display:block; font-size:13px; font-weight:bold; margin-bottom:6px; }
+    .decisao-financeira textarea { width:100%; min-height:64px; padding:9px 11px; border:1px solid #B8CADD; border-radius:6px; box-sizing:border-box; }
+    .botoes-decisao { display:flex; gap:8px; flex-wrap:wrap; }
+    .botoes-decisao button { border:0; border-radius:6px; padding:10px 14px; color:#fff; font-weight:bold; cursor:pointer; }
+    .aprovar { background:#237747; } .reprovar { background:#64748B; }
+    @media(max-width:700px) { .decisao-financeira { grid-template-columns:1fr; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<main class="analise-pagina">
+    <header class="analise-topo marca-dagua-kebos"><h1>Análise financeira de propostas</h1><p>Revise valores e condições antes do envio ao cliente.</p></header>
+    {% for proposta in propostas %}
+    <section class="proposta-analise">
+        <h2>{{ proposta['numero'] }} · {{ proposta['cliente'] }}</h2>
+        <div class="resumo-analise">Criada em {{ proposta['criada_em']|data_br }} · Valor proposto: <strong>{{ proposta['valor_total']|moeda_br }}</strong> · Condições pedidas por Vendas: {{ proposta['condicoes'] or 'Não informadas' }} · Situação: {{ proposta['situacao'] }}</div>
+        {% if proposta['situacao_financeira'] == 'Aguardando análise' %}
+        <form method="post" action="{{ url_for('decidir_proposta_financeira', id=proposta['id']) }}" class="decisao-financeira">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div><label for="condicoes-{{ proposta['id'] }}">Condições aprovadas ou orientação para ajuste</label><textarea id="condicoes-{{ proposta['id'] }}" name="condicoes_aprovadas" maxlength="2000" placeholder="Ex.: pagamento em 30 dias, entrada de 30%..." required></textarea></div>
+            <div class="botoes-decisao"><button class="aprovar" name="decisao" value="Aprovada">Aprovar e liberar envio</button><button class="reprovar" name="decisao" value="Reprovada">Solicitar revisão</button></div>
+        </form>
+        {% else %}
+        <div class="resumo-analise">Análise: <strong>{{ proposta['situacao_financeira'] }}</strong>{% if proposta['condicoes_aprovadas'] %} · Retorno do Financeiro: {{ proposta['condicoes_aprovadas'] }}{% endif %}</div>
+        {% endif %}
+        <a href="{{ url_for('visualizar_proposta', id=proposta['id']) }}">Abrir proposta</a>
+    </section>
+    {% else %}
+    <section class="proposta-analise">Nenhuma proposta cadastrada.</section>
+    {% endfor %}
+</main>
+{% endblock %}

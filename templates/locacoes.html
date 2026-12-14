@@ -40,7 +40,7 @@
 {% block conteudo %}
 <div class="container">
 
-            <div class="topo">
+            <div class="topo marca-dagua-kebos">
                 <div>
                     <h1>Locações de Equipamentos</h1>
                     <p class="subtitulo">
@@ -50,6 +50,24 @@
 
                 
             </div>
+
+            {% if metas_locacoes %}
+            <section class="card" style="margin-top:0;">
+                <div class="titulo-secao">
+                    <h2>Metas de Locações — {{ competencia_metas|mes_br }}</h2>
+                      <p>{% if ver_locacoes_da_equipe %}Valor dos contratos iniciados no setor neste mês{% else %}Valor dos seus contratos iniciados neste mês{% endif %}: <strong>{{ valor_contratos_mes|moeda_br }}</strong></p>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+                    {% for nivel in (1, 2, 3) %}
+                    <div style="padding:14px;border:1px solid #DCE3EC;border-radius:8px;background:#F8FAFC;">
+                        <strong>{{ nivel }}ª meta</strong><br>
+                        <span style="color:#17365D;font-size:17px;font-weight:bold;">{{ metas_locacoes['locacoes_meta_' ~ nivel]|moeda_br }}</span><br>
+                        <small style="color:{% if valor_contratos_mes >= metas_locacoes['locacoes_meta_' ~ nivel] %}#237747{% else %}#64748B{% endif %};font-weight:bold;">{% if valor_contratos_mes >= metas_locacoes['locacoes_meta_' ~ nivel] %}Atingida{% else %}Em andamento{% endif %}</small>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endif %}
 
             <div class="card">
 <div class="titulo-secao"><h2>Nova locação</h2><p>Preencha os dados para registrar a locação. A comissão da equipe habilitada segue a regra configurada no RH.</p></div>
@@ -76,7 +94,7 @@
                         </select>
                     </div>
 
-                    {% if colaboradores_locacao %}
+                    {% if colaboradores_locacao and ver_locacoes_da_equipe %}
                     <div class="campo">
                         <label for="colaborador_locacao">Colaborador responsável pela locação{% if base_comissao_locacao == 'individual' %} (obrigatório){% else %} (opcional){% endif %}</label>
                         <select id="colaborador_locacao" name="colaborador_id" {% if base_comissao_locacao == 'individual' %}required{% endif %}>
@@ -87,6 +105,9 @@
                         </select>
                         <small>{% if base_comissao_locacao == 'individual' %}A comissão desta locação será calculada apenas para o responsável selecionado.{% else %}No modo empresa, todos os colaboradores habilitados recebem comissão. Informar o responsável também ajuda se a empresa passar ao modo individual no futuro.{% endif %}</small>
                     </div>
+                    {% elif colaboradores_locacao %}
+                    <input type="hidden" name="colaborador_id" value="{{ session.get('colaborador_id') }}">
+                    <p class="campo campo-completo" style="margin:0;color:#46566A;font-size:13px;"><strong>Responsável pela locação:</strong> {{ colaboradores_locacao[0]['nome'] }}</p>
                     {% elif base_comissao_locacao == 'individual' %}
                     <p class="campo campo-completo" style="color:#8A4B08;">Para calcular comissão individual, habilite um colaborador para comissões de locação em Recursos Humanos.</p>
                     {% endif %}
@@ -142,6 +163,7 @@
             <th>Retirada</th>
             <th>Devolução prevista</th>
             <th>Valor</th>
+            <th>Etapa operacional</th>
             <th>Situação</th>
             <th>Ações</th>
         </tr>
@@ -166,6 +188,8 @@
             <td>
                 {{ registro.valor|moeda_br }}
             </td>
+
+            <td>{{ registro.etapa_operacional or 'Em operação' }}</td>
 
             <td>
                 {% if registro.situacao == "Ativa" %}
@@ -197,7 +221,7 @@
 
         {% else %}
         <tr>
-            <td colspan="9" class="vazio">
+            <td colspan="10" class="vazio">
                 Nenhuma locação cadastrada até o momento.
             </td>
         </tr>

@@ -110,7 +110,9 @@ criar_tabelas()
 
 MODULOS_ACESSO = {
     "visao_geral": "Visão geral",
-    "comercial": "Comercial",
+    "vendas": "Vendas",
+    "locacoes": "Locações",
+    "supervisao_comercial": "Supervisão comercial",
     "painel_tv": "Modo TV Comercial",
     "estoque_consulta": "Consulta de estoque",
     "logistica": "Logística",
@@ -120,17 +122,24 @@ MODULOS_ACESSO = {
 
 ENDPOINTS_POR_MODULO = {
     "visao_geral": {"inicio", "api_dashboard_vendas"},
-    "comercial": {
+    "vendas": {
         "clientes", "editar_cliente", "excluir_cliente", "vendas",
-        "locacoes", "devolver_locacao", "api_dashboard_vendas",
-        "propostas", "visualizar_proposta", "atualizar_situacao_proposta",
+        "propostas", "visualizar_proposta", "revisar_proposta",
+        "atualizar_situacao_proposta",
+        "enviar_proposta_email",
+    },
+    "locacoes": {
+        "clientes", "editar_cliente", "excluir_cliente",
+        "locacoes", "devolver_locacao",
     },
     "painel_tv": {"painel_comercial_tv", "api_painel_comercial_tv"},
     "estoque_consulta": {"estoque_consulta"},
     "logistica": {
         "equipamentos", "editar_equipamento", "excluir_equipamento",
         "calibracoes", "editar_calibracao", "imprimir_calibracao",
-        "produtos", "movimentacoes_estoque",
+        "produtos", "movimentacoes_estoque", "pedidos_logistica",
+        "atualizar_logistica_proposta", "locacoes_logistica",
+        "atualizar_etapa_locacao",
     },
     "rh": {
         "recursos_humanos", "editar_colaborador", "rh_acessos",
@@ -139,17 +148,24 @@ ENDPOINTS_POR_MODULO = {
     "financeiro": {
         "contas_receber", "contas_pagar", "pagar_conta", "receber_conta",
         "fechamento_mensal", "fechamento_anual", "fluxo_caixa",
+        "propostas", "visualizar_proposta", "analisar_propostas",
+        "decidir_proposta_financeira",
+    },
+    "supervisao_comercial": {
+        "supervisao_comercial", "propostas", "visualizar_proposta",
     },
 }
 
 
 def modulos_do_perfil(perfil):
-    if perfil in ("Proprietario", "Financeiro"):
+    if perfil == "Proprietario":
         return set(MODULOS_ACESSO)
+    if perfil == "Financeiro":
+        return set(MODULOS_ACESSO) - {"supervisao_comercial"}
     if perfil == "Logistica":
         return {"logistica"}
     if perfil == "Comercial":
-        return {"comercial", "estoque_consulta", "visao_geral"}
+        return {"vendas", "estoque_consulta"}
     return set()
 
 
@@ -157,6 +173,43 @@ def exigir_proprietario():
     if session.get("perfil") != "Proprietario":
         return "Somente o administrador do sistema pode alterar acessos.", 403
     return None
+
+
+def setores_comerciais_usuario():
+    if session.get("perfil") == "Proprietario":
+        return {"vendas", "locacoes"}
+    modulos = set(session.get("modulos", []))
+    if session.get("perfil") == "Financeiro" and "supervisao_comercial" not in modulos:
+        return set()
+    if "supervisao_comercial" in modulos:
+        return {"vendas", "locacoes"}
+    if "comercial" in modulos:  # compatibilidade de sessão antiga
+        modulos.add("vendas")
+    return modulos & {"vendas", "locacoes"}
+
+
+def pode_ver_todos_os_setores_comerciais():
+    return (
+        session.get("perfil") == "Proprietario"
+        or "supervisao_comercial" in session.get("modulos", [])
+    )
+
+
+def normalizar_modulos_acesso(modulos):
+    modulos = set(modulos)
+    if "comercial" in modulos:
+        modulos.discard("comercial")
+        modulos.add("vendas")
+    return modulos
+
+
+def filtro_clientes_por_setor(setores):
+    condicoes = []
+    if "vendas" in setores:
+        condicoes.append("cliente_vendas = 1")
+    if "locacoes" in setores:
+        condicoes.append("cliente_locacoes = 1")
+    return "(" + " OR ".join(condicoes or ["0 = 1"]) + ")"
 
 
 # ==========================================
@@ -290,6 +343,10 @@ def proteger_paginas():
                     SELECT modulo FROM usuario_acessos WHERE usuario_id = ?
                 """, (usuario_id,)).fetchall()
             }
+            # O acesso antigo Comercial passa a ser somente Vendas.
+            modulos_personalizados = normalizar_modulos_acesso(
+                modulos_personalizados
+            )
         else:
             modulos_personalizados = set()
     finally:
@@ -301,6 +358,7 @@ def proteger_paginas():
 
     session["nome"] = usuario["nome"]
     session["perfil"] = usuario["perfil"]
+    session["colaborador_id"] = usuario["colaborador_id"]
     session["acesso_personalizado"] = bool(usuario["acesso_personalizado"])
 
     if (
@@ -330,6 +388,12 @@ def proteger_paginas():
 
     if request.endpoint == "exportar_excel":
         return
+
+    if (
+        request.endpoint in ("inicio", "api_dashboard_vendas")
+        and not pode_ver_todos_os_setores_comerciais()
+    ):
+        return "A visão consolidada exige acesso autorizado aos dois setores.", 403
 
     modulos_necessarios = [
         modulo for modulo, endpoints in ENDPOINTS_POR_MODULO.items()
@@ -384,6 +448,8 @@ def exportar_excel():
 
 @app.route("/clientes", methods=["GET", "POST"])
 def clientes():
+    empresa_id = session["empresa_id"]
+    setores = setores_comerciais_usuario()
 
     if request.method == "POST":
 
@@ -392,14 +458,28 @@ def clientes():
         telefone = request.form["telefone"]
         email = request.form["email"]
         endereco = request.form["endereco"]
+        pode_vendas = "vendas" in setores
+        pode_locacoes = "locacoes" in setores
+        cliente_vendas = pode_vendas and (
+            request.form.get("cliente_vendas") == "1" if pode_locacoes else True
+        )
+        cliente_locacoes = pode_locacoes and (
+            request.form.get("cliente_locacoes") == "1" if pode_vendas else True
+        )
+        if not cliente_vendas and not cliente_locacoes:
+            return "Selecione Vendas, Locações ou os dois setores para o cliente.", 400
 
         conexao = conectar()
 
         conexao.execute("""
             INSERT INTO clientes
-            (empresa_id, nome, documento, telefone, email, endereco)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (1, nome, documento, telefone, email, endereco))
+            (empresa_id, nome, documento, telefone, email, endereco,
+             cliente_vendas, cliente_locacoes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            empresa_id, nome, documento, telefone, email, endereco,
+            int(bool(cliente_vendas)), int(bool(cliente_locacoes))
+        ))
 
         conexao.commit()
         conexao.close()
@@ -408,15 +488,20 @@ def clientes():
 
     conexao = conectar()
 
-    lista_clientes = conexao.execute("""
+    filtro_setores = filtro_clientes_por_setor(setores)
+    lista_clientes = conexao.execute(f"""
         SELECT * FROM clientes
-        WHERE empresa_id = 1
+        WHERE empresa_id = ? AND {filtro_setores}
         ORDER BY nome
-    """).fetchall()
+    """, (empresa_id,)).fetchall()
 
     conexao.close()
 
-    return render_template("clientes.html", lista_clientes=lista_clientes)
+    return render_template(
+        "clientes.html", lista_clientes=lista_clientes,
+        pode_vendas="vendas" in setores,
+        pode_locacoes="locacoes" in setores,
+    )
 
 
 # ==========================================
@@ -425,13 +510,15 @@ def clientes():
 
 @app.route("/clientes/excluir/<int:id>", methods=["POST"])
 def excluir_cliente(id):
+    empresa_id = session["empresa_id"]
+    filtro_setores = filtro_clientes_por_setor(setores_comerciais_usuario())
 
     conexao = conectar()
 
-    conexao.execute("""
+    conexao.execute(f"""
         DELETE FROM clientes
-        WHERE id = ? AND empresa_id = 1
-    """, (id,))
+        WHERE id = ? AND empresa_id = ? AND {filtro_setores}
+    """, (id, empresa_id))
 
     conexao.commit()
     conexao.close()
@@ -444,6 +531,9 @@ def excluir_cliente(id):
 
 @app.route("/clientes/editar/<int:id>", methods=["GET", "POST"])
 def editar_cliente(id):
+    empresa_id = session["empresa_id"]
+    setores = setores_comerciais_usuario()
+    filtro_setores = filtro_clientes_por_setor(setores)
 
     conexao = conectar()
 
@@ -455,25 +545,52 @@ def editar_cliente(id):
         email = request.form["email"]
         endereco = request.form["endereco"]
 
+        atual = conexao.execute(f"""
+            SELECT cliente_vendas, cliente_locacoes FROM clientes
+            WHERE id = ? AND empresa_id = ? AND {filtro_setores}
+        """, (id, empresa_id)).fetchone()
+        if atual is None:
+            conexao.close()
+            return "Cliente não encontrado.", 404
+
+        if "vendas" in setores and "locacoes" in setores:
+            cliente_vendas = request.form.get("cliente_vendas") == "1"
+            cliente_locacoes = request.form.get("cliente_locacoes") == "1"
+        else:
+            cliente_vendas = (
+                True if "vendas" in setores else bool(atual["cliente_vendas"])
+            )
+            cliente_locacoes = (
+                True if "locacoes" in setores else bool(atual["cliente_locacoes"])
+            )
+        if not cliente_vendas and not cliente_locacoes:
+            conexao.close()
+            return "O cliente precisa pertencer a pelo menos um setor.", 400
+
         conexao.execute("""
             UPDATE clientes
             SET nome = ?,
                 documento = ?,
                 telefone = ?,
                 email = ?,
-                               endereco = ?
-            WHERE id = ? AND empresa_id = 1
-        """, (nome, documento, telefone, email, endereco, id))
+                endereco = ?,
+                cliente_vendas = ?,
+                cliente_locacoes = ?
+            WHERE id = ? AND empresa_id = ?
+        """, (
+            nome, documento, telefone, email, endereco,
+            int(cliente_vendas), int(cliente_locacoes), id, empresa_id
+        ))
 
         conexao.commit()
         conexao.close()
 
         return redirect(url_for("clientes"))
 
-    cliente = conexao.execute("""
+    cliente = conexao.execute(f"""
         SELECT * FROM clientes
-        WHERE id = ? AND empresa_id = 1
-    """, (id,)).fetchone()
+        WHERE id = ? AND empresa_id = ? AND {filtro_setores}
+    """, (id, empresa_id)).fetchone()
 
     conexao.close()
 
@@ -482,7 +599,9 @@ def editar_cliente(id):
 
     return render_template(
         "editar_cliente.html",
-        cliente=cliente
+        cliente=cliente,
+        pode_vendas="vendas" in setores,
+        pode_locacoes="locacoes" in setores,
     )
 
 
@@ -497,9 +616,23 @@ def propostas():
     from secrets import token_urlsafe
 
     empresa_id = session["empresa_id"]
+    ver_todas_propostas = (
+        pode_ver_todos_os_setores_comerciais()
+        or session.get("perfil") == "Financeiro"
+    )
+    if (session.get("perfil") != "Financeiro"
+        and "vendas" in session.get("modulos", [])
+        and not ver_todas_propostas and not session.get("colaborador_id")):
+        return "Este login precisa ser vinculado ao colaborador no RH para acessar propostas.", 403
     conexao = conectar()
 
     if request.method == "POST":
+        if (
+            session.get("perfil") == "Financeiro"
+            or "vendas" not in session.get("modulos", [])
+        ):
+            conexao.close()
+            return "Apenas Vendas pode cadastrar propostas para envio ao cliente.", 403
         token = request.form.get("csrf_token", "")
         esperado = session.get("csrf_propostas", "")
         if not token or not esperado or not compare_digest(token, esperado):
@@ -508,50 +641,60 @@ def propostas():
 
         try:
             cliente_id = int(request.form.get("cliente_id", ""))
-            cliente = conexao.execute(
-                "SELECT id FROM clientes WHERE id = ? AND empresa_id = ?",
-                (cliente_id, empresa_id),
-            ).fetchone()
+            cliente = conexao.execute("""
+                SELECT id FROM clientes
+                WHERE id = ? AND empresa_id = ? AND cliente_vendas = 1
+            """, (cliente_id, empresa_id)).fetchone()
             if cliente is None:
                 raise ValueError("Selecione um cliente válido.")
 
             descricoes = request.form.getlist("descricao[]")
             quantidades = request.form.getlist("quantidade[]")
             precos = request.form.getlist("preco_unitario[]")
+            descontos = request.form.getlist("desconto_percentual[]")
             produtos = request.form.getlist("produto_id[]")
             if not descricoes or not (
-                len(descricoes) == len(quantidades) == len(precos) == len(produtos)
+                len(descricoes) == len(quantidades) == len(precos)
+                == len(descontos) == len(produtos)
             ):
                 raise ValueError("Adicione ao menos um item à proposta.")
 
             itens = []
             total = Decimal("0.00")
-            for descricao, quantidade_txt, preco_txt, produto_txt in zip(
-                descricoes, quantidades, precos, produtos
+            for descricao, quantidade_txt, preco_txt, desconto_txt, produto_txt in zip(
+                descricoes, quantidades, precos, descontos, produtos
             ):
                 descricao = descricao.strip()[:200]
                 quantidade = Decimal(quantidade_txt.replace(",", "."))
                 preco = Decimal(preco_txt.replace(".", "").replace(",", ".")
                                  if "," in preco_txt else preco_txt)
+                desconto = Decimal(
+                    desconto_txt.replace(",", ".") or "0"
+                )
                 if not descricao or not quantidade.is_finite() or quantidade <= 0:
                     raise ValueError("Confira a descrição e a quantidade dos itens.")
-                if not preco.is_finite() or preco < 0:
+                if not preco.is_finite() or preco < 0 or not desconto.is_finite() or not (0 <= desconto <= 100):
                     raise ValueError("Confira o preço dos itens.")
 
                 produto_id = int(produto_txt) if produto_txt else None
                 if produto_id is not None:
                     produto = conexao.execute(
-                        "SELECT id FROM produtos WHERE id = ? AND empresa_id = ?",
+                        "SELECT id, nome, preco_venda FROM produtos WHERE id = ? AND empresa_id = ?",
                         (produto_id, empresa_id),
                     ).fetchone()
                     if produto is None:
                         raise ValueError("Um dos produtos selecionados não existe.")
+                    descricao = produto["nome"]
 
-                valor_item = (quantidade * preco).quantize(
+                preco_final = (preco * (Decimal("100") - desconto) / Decimal("100")).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                valor_item = (quantidade * preco_final).quantize(
                     Decimal("0.01"), rounding=ROUND_HALF_UP
                 )
                 total += valor_item
-                itens.append((produto_id, descricao, quantidade, preco, valor_item))
+                itens.append((produto_id, descricao, quantidade, preco_final,
+                              valor_item, preco, desconto))
 
             validade = request.form.get("validade", "").strip() or None
             if validade:
@@ -564,7 +707,7 @@ def propostas():
                     empresa_id, cliente_id, vendedor_id, numero, criada_em,
                     validade, situacao, valor_total, condicoes,
                     prazo_entrega, observacoes
-                ) VALUES (?, ?, ?, '', ?, ?, 'Rascunho', ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, '', ?, ?, 'Aguardando análise financeira', ?, ?, ?, ?)
             """, (
                 empresa_id, cliente_id, vendedor_id, criada_em, validade,
                 float(total), request.form.get("condicoes", "").strip()[:2000],
@@ -580,8 +723,9 @@ def propostas():
             conexao.executemany("""
                 INSERT INTO itens_proposta (
                     empresa_id, proposta_id, produto_id, descricao,
-                    quantidade, preco_unitario, valor_total
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    quantidade, preco_unitario, valor_total,
+                    preco_referencia, desconto_percentual
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
                 (empresa_id, proposta_id, *item) for item in itens
             ])
@@ -602,25 +746,256 @@ def propostas():
 
     clientes = conexao.execute("""
         SELECT id, nome FROM clientes
-        WHERE empresa_id = ? ORDER BY nome
+        WHERE empresa_id = ? AND cliente_vendas = 1 ORDER BY nome
     """, (empresa_id,)).fetchall()
     produtos = conexao.execute("""
         SELECT id, nome, preco_venda FROM produtos
         WHERE empresa_id = ? ORDER BY nome
     """, (empresa_id,)).fetchall()
+    filtro_vendedor = "" if ver_todas_propostas else " AND p.vendedor_id = ?"
+    parametros_propostas = (empresa_id,) if ver_todas_propostas else (empresa_id, session.get("colaborador_id"))
     lista = conexao.execute("""
         SELECT p.id, p.numero, p.criada_em, p.validade, p.situacao,
-               p.valor_total, c.nome AS cliente
+               p.valor_total, p.situacao_financeira, c.nome AS cliente
         FROM propostas p
         JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
         WHERE p.empresa_id = ?
+    """ + filtro_vendedor + """
         ORDER BY p.id DESC
-    """, (empresa_id,)).fetchall()
+    """, parametros_propostas).fetchall()
     conexao.close()
     return render_template(
         "propostas.html", clientes=clientes, produtos=produtos,
         propostas=lista, csrf_token=session["csrf_propostas"],
+        pode_criar_proposta=(session.get("perfil") != "Financeiro"
+                             and "vendas" in session.get("modulos", [])),
     )
+
+
+@app.route("/propostas/<int:id>/revisar", methods=["GET", "POST"])
+def revisar_proposta(id):
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+    from hmac import compare_digest
+    from secrets import token_urlsafe
+
+    if (
+        session.get("perfil") == "Financeiro"
+        or "vendas" not in session.get("modulos", [])
+    ):
+        return "Somente Vendas pode revisar propostas.", 403
+
+    if not session.get("csrf_propostas"):
+        session["csrf_propostas"] = token_urlsafe(32)
+
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+    ver_todas_propostas = pode_ver_todos_os_setores_comerciais()
+    proposta = conexao.execute("""
+        SELECT p.*, c.nome AS cliente
+        FROM propostas p
+        JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
+        WHERE p.id = ? AND p.empresa_id = ?
+          AND (? = 1 OR p.vendedor_id = ?)
+    """, (id, empresa_id, int(ver_todas_propostas),
+          session.get("colaborador_id"))).fetchone()
+    if proposta is None:
+        conexao.close()
+        return "Proposta não encontrada.", 404
+    if (
+        proposta["situacao_financeira"] != "Reprovada"
+        or proposta["situacao"] != "Revisão necessária"
+    ):
+        conexao.close()
+        return "Esta proposta não está aguardando revisão.", 409
+
+    itens_atuais = conexao.execute("""
+        SELECT id, produto_id, descricao, quantidade, preco_unitario,
+               valor_total, preco_referencia, desconto_percentual
+        FROM itens_proposta
+        WHERE empresa_id = ? AND proposta_id = ?
+        ORDER BY id
+    """, (empresa_id, id)).fetchall()
+    produtos = conexao.execute("""
+        SELECT id, nome, preco_venda FROM produtos
+        WHERE empresa_id = ? ORDER BY nome
+    """, (empresa_id,)).fetchall()
+
+    erro = None
+    if request.method == "POST":
+        token = request.form.get("csrf_token", "")
+        esperado = session.get("csrf_propostas", "")
+        if not token or not esperado or not compare_digest(token, esperado):
+            conexao.close()
+            return "Solicitação de revisão não autorizada.", 403
+
+        try:
+            descricoes = request.form.getlist("descricao[]")
+            quantidades = request.form.getlist("quantidade[]")
+            precos = request.form.getlist("preco_unitario[]")
+            descontos = request.form.getlist("desconto_percentual[]")
+            produtos_selecionados = request.form.getlist("produto_id[]")
+            if not descricoes or not (
+                len(descricoes) == len(quantidades) == len(precos)
+                == len(descontos) == len(produtos_selecionados)
+            ):
+                raise ValueError("Adicione ao menos um item à proposta.")
+
+            itens = []
+            total = Decimal("0.00")
+            for descricao, quantidade_txt, preco_txt, desconto_txt, produto_txt in zip(
+                descricoes, quantidades, precos, descontos, produtos_selecionados
+            ):
+                descricao = descricao.strip()[:200]
+                quantidade = Decimal(quantidade_txt.replace(",", "."))
+                preco = Decimal(
+                    preco_txt.replace(".", "").replace(",", ".")
+                    if "," in preco_txt else preco_txt
+                )
+                desconto = Decimal((desconto_txt or "0").replace(",", "."))
+                if not descricao or not quantidade.is_finite() or quantidade <= 0:
+                    raise ValueError("Confira a descrição e a quantidade dos itens.")
+                if (
+                    not preco.is_finite() or preco < 0
+                    or not desconto.is_finite() or not (0 <= desconto <= 100)
+                ):
+                    raise ValueError("Confira o preço e o desconto dos itens.")
+
+                produto_id = int(produto_txt) if produto_txt else None
+                if produto_id is not None:
+                    produto = conexao.execute("""
+                        SELECT id, nome, preco_venda FROM produtos
+                        WHERE id = ? AND empresa_id = ?
+                    """, (produto_id, empresa_id)).fetchone()
+                    if produto is None:
+                        raise ValueError("Um dos produtos selecionados não existe.")
+                    descricao = produto["nome"]
+
+                preco_final = (
+                    preco * (Decimal("100") - desconto) / Decimal("100")
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                valor_item = (quantidade * preco_final).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                total += valor_item
+                itens.append((produto_id, descricao, quantidade, preco_final,
+                              valor_item, preco, desconto))
+
+            validade = request.form.get("validade", "").strip() or None
+            if validade:
+                date.fromisoformat(validade)
+
+            atualizacao = conexao.execute("""
+                UPDATE propostas SET validade = ?, situacao = ?,
+                    situacao_financeira = 'Aguardando análise', valor_total = ?,
+                    condicoes = ?, prazo_entrega = ?, observacoes = ?,
+                    financeiro_responsavel = NULL, financeiro_decidido_em = NULL
+                WHERE id = ? AND empresa_id = ?
+                  AND situacao_financeira = 'Reprovada'
+                  AND situacao = 'Revisão necessária'
+            """, (
+                validade, "Aguardando análise financeira", float(total),
+                request.form.get("condicoes", "").strip()[:2000],
+                request.form.get("prazo_entrega", "").strip()[:300],
+                request.form.get("observacoes", "").strip()[:2000],
+                id, empresa_id,
+            ))
+            if atualizacao.rowcount != 1:
+                conexao.rollback()
+                conexao.close()
+                return "A proposta foi atualizada por outro usuário. Abra-a novamente.", 409
+            conexao.execute(
+                "DELETE FROM itens_proposta WHERE empresa_id = ? AND proposta_id = ?",
+                (empresa_id, id),
+            )
+            conexao.executemany("""
+                INSERT INTO itens_proposta (
+                    empresa_id, proposta_id, produto_id, descricao,
+                    quantidade, preco_unitario, valor_total,
+                    preco_referencia, desconto_percentual
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [(empresa_id, id, *item) for item in itens])
+            conexao.commit()
+            conexao.close()
+            return redirect(url_for("visualizar_proposta", id=id))
+        except (ValueError, InvalidOperation, TypeError) as erro_validacao:
+            conexao.rollback()
+            erro = str(erro_validacao)
+
+    conexao.close()
+    return render_template(
+        "editar_proposta.html", proposta=proposta, itens=itens_atuais,
+        produtos=produtos, csrf_token=session["csrf_propostas"], erro=erro,
+    )
+
+
+@app.route("/financeiro/propostas")
+def analisar_propostas():
+    if session.get("perfil") not in ("Proprietario", "Financeiro"):
+        return "A análise de propostas é restrita ao Financeiro.", 403
+    from secrets import token_urlsafe
+    if not session.get("csrf_propostas"):
+        session["csrf_propostas"] = token_urlsafe(32)
+    conexao = conectar()
+    propostas_pendentes = conexao.execute("""
+        SELECT p.id, p.numero, p.criada_em, p.validade, p.situacao,
+               p.situacao_financeira, p.valor_total, p.condicoes,
+               p.condicoes_aprovadas, c.nome AS cliente
+        FROM propostas p
+        JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
+        WHERE p.empresa_id = ?
+        ORDER BY CASE WHEN p.situacao_financeira = 'Aguardando análise' THEN 0 ELSE 1 END,
+                 p.id DESC
+    """, (session["empresa_id"],)).fetchall()
+    conexao.close()
+    return render_template(
+        "analisar_propostas.html", propostas=propostas_pendentes,
+        csrf_token=session["csrf_propostas"],
+    )
+
+
+@app.route("/financeiro/propostas/<int:id>/decidir", methods=["POST"])
+def decidir_proposta_financeira(id):
+    from hmac import compare_digest
+    if session.get("perfil") not in ("Proprietario", "Financeiro"):
+        return "A análise de propostas é restrita ao Financeiro.", 403
+    token = request.form.get("csrf_token", "")
+    esperado = session.get("csrf_propostas", "")
+    if not token or not esperado or not compare_digest(token, esperado):
+        return "Solicitação não autorizada.", 403
+    decisao = request.form.get("decisao")
+    if decisao not in ("Aprovada", "Reprovada"):
+        return "Decisão inválida.", 400
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+    proposta = conexao.execute("""
+        SELECT id, situacao, situacao_financeira FROM propostas
+        WHERE id = ? AND empresa_id = ?
+    """, (id, empresa_id)).fetchone()
+    if proposta is None:
+        conexao.close()
+        return "Proposta não encontrada.", 404
+    if proposta["situacao_financeira"] != "Aguardando análise":
+        conexao.close()
+        return "Esta proposta já foi analisada.", 409
+    condicoes = request.form.get("condicoes_aprovadas", "").strip()[:2000]
+    if decisao == "Aprovada" and not condicoes:
+        conexao.close()
+        return "Descreva as condições aprovadas antes de liberar a proposta.", 400
+    agora = agora_sgf().isoformat(timespec="seconds")
+    conexao.execute("""
+        UPDATE propostas
+        SET situacao_financeira = ?, condicoes_aprovadas = ?,
+            financeiro_responsavel = ?, financeiro_decidido_em = ?,
+            situacao = ?
+        WHERE id = ? AND empresa_id = ?
+    """, (
+        decisao, condicoes, session.get("nome"), agora,
+        "Aguardando envio ao cliente" if decisao == "Aprovada" else "Revisão necessária",
+        id, empresa_id,
+    ))
+    conexao.commit()
+    conexao.close()
+    return redirect(url_for("analisar_propostas"))
 
 
 @app.route("/propostas/<int:id>")
@@ -630,15 +1005,23 @@ def visualizar_proposta(id):
     if not session.get("csrf_propostas"):
         session["csrf_propostas"] = token_urlsafe(32)
     conexao = conectar()
+    ver_todas_propostas = (
+        pode_ver_todos_os_setores_comerciais()
+        or session.get("perfil") == "Financeiro"
+    )
     proposta = conexao.execute("""
         SELECT p.*, c.nome AS cliente, c.documento, c.email, c.telefone,
                c.endereco
         FROM propostas p
         JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
         WHERE p.id = ? AND p.empresa_id = ?
-    """, (id, session["empresa_id"])).fetchone()
+          AND (? = 1 OR p.vendedor_id = ?)
+    """, (id, session["empresa_id"],
+          int(ver_todas_propostas),
+          session.get("colaborador_id"))).fetchone()
     itens = conexao.execute("""
-        SELECT descricao, quantidade, preco_unitario, valor_total
+        SELECT descricao, quantidade, preco_unitario, valor_total,
+               preco_referencia, desconto_percentual
         FROM itens_proposta WHERE proposta_id = ? AND empresa_id = ?
         ORDER BY id
     """, (id, session["empresa_id"])).fetchall()
@@ -652,7 +1035,246 @@ def visualizar_proposta(id):
     return render_template(
         "proposta_imprimir.html", proposta=proposta, itens=itens,
         empresa=empresa, csrf_token=session.get("csrf_propostas", ""),
+        pode_vendas=(session.get("perfil") != "Financeiro"
+                     and "vendas" in session.get("modulos", [])),
+        email_resultado=request.args.get("email_resultado", ""),
     )
+
+
+def _gerar_pdf_proposta(proposta, itens, empresa):
+    import textwrap
+
+    logo_pdf = (Path(app.root_path) / "static" / "kebos-logo-pdf.jpg").read_bytes()
+
+    def linhas(texto, largura=92, negrito=False):
+        partes = textwrap.wrap(str(texto or ""), width=largura) or [""]
+        return [(parte, negrito) for parte in partes]
+
+    conteudo = []
+    nome_empresa = empresa["nome"] if empresa else "SGF Industrial"
+    conteudo += linhas(nome_empresa, negrito=True)
+    if empresa:
+        if empresa["cnpj"]:
+            conteudo += linhas(f"CNPJ: {empresa['cnpj']}")
+        if empresa["telefone"]:
+            conteudo += linhas(f"Telefone: {empresa['telefone']}")
+        if empresa["email"]:
+            conteudo += linhas(f"E-mail: {empresa['email']}")
+    conteudo += [("", False), (f"PROPOSTA COMERCIAL {proposta['numero']}", True)]
+    conteudo += linhas(
+        f"Emissão: {formatar_data_br(proposta['criada_em'])}    "
+        f"Validade: {formatar_data_br(proposta['validade']) if proposta['validade'] else 'Não informada'}"
+    )
+    conteudo += [("", False), ("CLIENTE", True)]
+    conteudo += linhas(proposta["cliente"], negrito=True)
+    if proposta["documento"]:
+        conteudo += linhas(f"CPF/CNPJ: {proposta['documento']}")
+    if proposta["email"]:
+        conteudo += linhas(f"E-mail: {proposta['email']}")
+    if proposta["telefone"]:
+        conteudo += linhas(f"Telefone: {proposta['telefone']}")
+    if proposta["endereco"]:
+        conteudo += linhas(f"Endereço: {proposta['endereco']}")
+    conteudo += [("", False), ("ITENS E VALORES", True)]
+    for item in itens:
+        conteudo += linhas(item["descricao"], negrito=True)
+        conteudo += linhas(
+            f"Quantidade: {formatar_numero_br(item['quantidade'])} | "
+            f"Preço unitário: {formatar_moeda_br(item['preco_unitario'])} | "
+            f"Total: {formatar_moeda_br(item['valor_total'])}"
+        )
+        if item["desconto_percentual"]:
+            conteudo += linhas(f"Desconto aplicado: {formatar_numero_br(item['desconto_percentual'])}%")
+    conteudo += [("", False), (f"VALOR TOTAL: {formatar_moeda_br(proposta['valor_total'])}", True)]
+    if proposta["prazo_entrega"]:
+        conteudo += [("", False), ("PRAZO DE ENTREGA/EXECUÇÃO", True)]
+        conteudo += linhas(proposta["prazo_entrega"])
+    if proposta["condicoes_aprovadas"]:
+        conteudo += [("", False), ("CONDIÇÕES COMERCIAIS", True)]
+        conteudo += linhas(proposta["condicoes_aprovadas"])
+    if proposta["observacoes"]:
+        conteudo += [("", False), ("OBSERVAÇÕES", True)]
+        conteudo += linhas(proposta["observacoes"])
+
+    paginas = [conteudo[i:i + 49] for i in range(0, len(conteudo), 49)] or [[]]
+
+    def texto_pdf(texto):
+        saida = []
+        for byte in texto.encode("cp1252", errors="replace"):
+            if byte in (40, 41, 92):
+                saida.append("\\" + chr(byte))
+            elif 32 <= byte <= 126:
+                saida.append(chr(byte))
+            else:
+                saida.append(f"\\{byte:03o}")
+        return "".join(saida)
+
+    objetos = [None] * (5 + len(paginas) * 2)
+    objetos[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    ids_paginas = [f"{7 + 2 * i} 0 R" for i in range(len(paginas))]
+    objetos[1] = (f"<< /Type /Pages /Kids [{' '.join(ids_paginas)}] "
+                   f"/Count {len(paginas)} >>").encode("ascii")
+    objetos[2] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    objetos[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+    objetos[4] = (
+        b"<< /Type /XObject /Subtype /Image /Width 2172 /Height 724 "
+        b"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode "
+        + f"/Length {len(logo_pdf)} >>\nstream\n".encode("ascii")
+        + logo_pdf + b"\nendstream"
+    )
+    for indice, linhas_pagina in enumerate(paginas):
+        id_conteudo = 6 + 2 * indice
+        id_pagina = id_conteudo + 1
+        comandos = []
+        if indice == 0:
+            comandos.append("q 180 0 0 60 365 750 cm /Logo Do Q")
+        y = 790
+        for texto, negrito in linhas_pagina:
+            fonte = "F2" if negrito else "F1"
+            tamanho = 13 if negrito else 10
+            comandos.append(
+                f"BT /{fonte} {tamanho} Tf 50 {y} Td ({texto_pdf(texto)}) Tj ET"
+            )
+            y -= 15
+        stream = "\n".join(comandos).encode("ascii")
+        objetos[id_conteudo - 1] = (
+            f"<< /Length {len(stream)} >>\nstream\n".encode("ascii")
+            + stream + b"\nendstream"
+        )
+        objetos[id_pagina - 1] = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> "
+            f"/XObject << /Logo 5 0 R >> >> "
+            f"/Contents {id_conteudo} 0 R >>"
+        ).encode("ascii")
+
+    pdf = bytearray(b"%PDF-1.4\n%SGF\n")
+    offsets = [0]
+    for numero, objeto in enumerate(objetos, start=1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{numero} 0 obj\n".encode("ascii"))
+        pdf.extend(objeto)
+        pdf.extend(b"\nendobj\n")
+    inicio_xref = len(pdf)
+    pdf.extend(f"xref\n0 {len(objetos) + 1}\n".encode("ascii"))
+    pdf.extend(b"0000000000 65535 f \n")
+    for deslocamento in offsets[1:]:
+        pdf.extend(f"{deslocamento:010d} 00000 n \n".encode("ascii"))
+    pdf.extend(
+        f"trailer\n<< /Size {len(objetos) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{inicio_xref}\n%%EOF".encode("ascii")
+    )
+    return bytes(pdf)
+
+
+@app.route("/propostas/<int:id>/enviar-email", methods=["POST"])
+def enviar_proposta_email(id):
+    import os
+    import re
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+    from hmac import compare_digest
+
+    token = request.form.get("csrf_token", "")
+    esperado = session.get("csrf_propostas", "")
+    if not token or not esperado or not compare_digest(token, esperado):
+        return "Solicitação não autorizada.", 403
+    if session.get("perfil") == "Financeiro" or "vendas" not in session.get("modulos", []):
+        return "Somente Vendas pode enviar propostas ao cliente.", 403
+    destino = request.form.get("email_destino", "").strip()
+    if len(destino) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", destino):
+        return redirect(url_for("visualizar_proposta", id=id,
+                                email_resultado="Informe um e-mail válido para o cliente."))
+
+    conexao = conectar()
+    proposta = conexao.execute("""
+        SELECT p.*, c.nome AS cliente, c.documento, c.email, c.telefone, c.endereco
+        FROM propostas p JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
+        WHERE p.id = ? AND p.empresa_id = ?
+          AND (? = 1 OR p.vendedor_id = ?)
+    """, (id, session["empresa_id"], int(pode_ver_todos_os_setores_comerciais()),
+          session.get("colaborador_id"))).fetchone()
+    if proposta is None:
+        conexao.close()
+        return "Proposta não encontrada.", 404
+    if proposta["situacao_financeira"] != "Aprovada" or proposta["situacao"] not in (
+        "Aguardando envio ao cliente", "Enviada ao cliente"
+    ):
+        conexao.close()
+        return "A proposta precisa estar aprovada pelo Financeiro antes do envio.", 409
+    itens = conexao.execute("""
+        SELECT descricao, quantidade, preco_unitario, valor_total,
+               preco_referencia, desconto_percentual
+        FROM itens_proposta WHERE empresa_id = ? AND proposta_id = ? ORDER BY id
+    """, (session["empresa_id"], id)).fetchall()
+    empresa = conexao.execute(
+        "SELECT nome, cnpj, telefone, email FROM empresas WHERE id = ?",
+        (session["empresa_id"],),
+    ).fetchone()
+    conexao.close()
+
+    host = os.environ.get("SGF_SMTP_HOST", "").strip()
+    usuario_smtp = os.environ.get("SGF_SMTP_USER", "").strip()
+    senha_smtp = os.environ.get("SGF_SMTP_PASSWORD", "")
+    remetente = os.environ.get("SGF_SMTP_FROM", usuario_smtp).strip()
+    try:
+        porta = int(os.environ.get("SGF_SMTP_PORT", "587"))
+    except ValueError:
+        porta = 0
+    if not host or not remetente or porta <= 0:
+        return redirect(url_for(
+            "visualizar_proposta", id=id,
+            email_resultado="Configure o serviço de e-mail do SGF antes de enviar."
+        ))
+
+    mensagem = EmailMessage()
+    mensagem["Subject"] = f"Proposta comercial {proposta['numero']} - {empresa['nome'] if empresa else 'SGF Industrial'}"
+    mensagem["From"] = remetente
+    mensagem["To"] = destino
+    mensagem.set_content(
+        f"Olá, {proposta['cliente']}.\n\n"
+        f"Segue em anexo a proposta comercial {proposta['numero']}.\n"
+        "Se precisar de algum esclarecimento, estamos à disposição.\n\n"
+        f"Atenciosamente,\n{empresa['nome'] if empresa else 'SGF Industrial'}"
+    )
+    pdf = _gerar_pdf_proposta(proposta, itens, empresa)
+    mensagem.add_attachment(
+        pdf, maintype="application", subtype="pdf",
+        filename=f"{proposta['numero']}.pdf",
+    )
+    try:
+        usar_ssl = os.environ.get("SGF_SMTP_SSL", "0").lower() in ("1", "true", "sim")
+        contexto_ssl = ssl.create_default_context()
+        if usar_ssl:
+            with smtplib.SMTP_SSL(host, porta, timeout=20, context=contexto_ssl) as servidor:
+                if usuario_smtp:
+                    servidor.login(usuario_smtp, senha_smtp)
+                servidor.send_message(mensagem)
+        else:
+            with smtplib.SMTP(host, porta, timeout=20) as servidor:
+                servidor.ehlo()
+                servidor.starttls(context=contexto_ssl)
+                servidor.ehlo()
+                if usuario_smtp:
+                    servidor.login(usuario_smtp, senha_smtp)
+                servidor.send_message(mensagem)
+    except (OSError, smtplib.SMTPException):
+        return redirect(url_for(
+            "visualizar_proposta", id=id,
+            email_resultado="Não foi possível enviar agora. Confira as configurações do e-mail e tente novamente."
+        ))
+
+    if proposta["situacao"] == "Aguardando envio ao cliente":
+        conexao = conectar()
+        conexao.execute("""
+            UPDATE propostas SET situacao = 'Enviada ao cliente'
+            WHERE id = ? AND empresa_id = ?
+        """, (id, session["empresa_id"]))
+        conexao.commit()
+        conexao.close()
+    return redirect(url_for("visualizar_proposta", id=id,
+                            email_resultado=f"Proposta enviada para {destino}."))
 
 
 @app.route("/propostas/<int:id>/situacao", methods=["POST"])
@@ -663,17 +1285,202 @@ def atualizar_situacao_proposta(id):
     esperado = session.get("csrf_propostas", "")
     if not token or not esperado or not compare_digest(token, esperado):
         return "Solicitação não autorizada.", 403
+    if session.get("perfil") == "Financeiro" or "vendas" not in session.get("modulos", []):
+        return "Somente Vendas pode atualizar o envio e o retorno do cliente.", 403
     situacao = request.form.get("situacao", "")
-    if situacao not in ("Rascunho", "Enviada", "Aprovada", "Recusada", "Expirada"):
+    if situacao not in ("Enviada ao cliente", "Aceita pelo cliente", "Recusada pelo cliente", "Expirada"):
         return "Situação inválida.", 400
     conexao = conectar()
-    conexao.execute(
-        "UPDATE propostas SET situacao = ? WHERE id = ? AND empresa_id = ?",
-        (situacao, id, session["empresa_id"]),
-    )
+    proposta = conexao.execute("""
+        SELECT situacao_financeira, situacao, vendedor_id FROM propostas
+        WHERE id = ? AND empresa_id = ?
+    """, (id, session["empresa_id"])).fetchone()
+    if proposta is None:
+        conexao.close()
+        return "Proposta não encontrada.", 404
+    if not pode_ver_todos_os_setores_comerciais() and proposta["vendedor_id"] != session.get("colaborador_id"):
+        conexao.close()
+        return "Esta proposta pertence a outro vendedor.", 403
+    if proposta["situacao_financeira"] != "Aprovada":
+        conexao.close()
+        return "Aguarde a aprovação do Financeiro antes de enviar a proposta.", 409
+    if situacao == "Enviada ao cliente" and proposta["situacao"] != "Aguardando envio ao cliente":
+        conexao.close()
+        return "Esta proposta não está liberada para envio.", 409
+    if situacao in ("Aceita pelo cliente", "Recusada pelo cliente", "Expirada") and proposta["situacao"] != "Enviada ao cliente":
+        conexao.close()
+        return "Registre o envio ao cliente antes do retorno.", 409
+    conexao.execute("""
+        UPDATE propostas SET situacao = ?,
+            etapa_logistica = CASE WHEN ? = 'Aceita pelo cliente'
+                THEN 'Aguardando separação' ELSE etapa_logistica END
+        WHERE id = ? AND empresa_id = ?
+    """, (situacao, situacao, id, session["empresa_id"]))
     conexao.commit()
     conexao.close()
     return redirect(url_for("visualizar_proposta", id=id))
+
+
+@app.route("/logistica/pedidos")
+def pedidos_logistica():
+    from secrets import token_urlsafe
+    if not session.get("csrf_propostas"):
+        session["csrf_propostas"] = token_urlsafe(32)
+    conexao = conectar()
+    pedidos = conexao.execute("""
+        SELECT p.id, p.numero, p.criada_em, p.etapa_logistica,
+               p.transportadora, p.codigo_rastreamento, p.data_despacho,
+               c.nome AS cliente, c.telefone, c.endereco
+        FROM propostas p
+        JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
+        WHERE p.empresa_id = ? AND p.situacao = 'Aceita pelo cliente'
+        ORDER BY p.id DESC
+    """, (session["empresa_id"],)).fetchall()
+    itens_por_pedido = {}
+    for pedido in pedidos:
+        itens_por_pedido[pedido["id"]] = conexao.execute("""
+            SELECT ip.produto_id, MAX(ip.descricao) AS descricao,
+                   SUM(ip.quantidade) AS quantidade,
+                   MAX(produto.quantidade_estoque) AS estoque_disponivel
+            FROM itens_proposta ip
+            LEFT JOIN produtos produto
+              ON produto.id = ip.produto_id
+             AND produto.empresa_id = ip.empresa_id
+            WHERE ip.empresa_id = ? AND ip.proposta_id = ?
+            GROUP BY CASE
+                WHEN ip.produto_id IS NULL THEN 'manual-' || ip.id
+                ELSE 'produto-' || ip.produto_id
+            END
+            ORDER BY MIN(ip.id)
+        """, (session["empresa_id"], pedido["id"])).fetchall()
+    conexao.close()
+    return render_template("pedidos_logistica.html", pedidos=pedidos,
+                           itens_por_pedido=itens_por_pedido,
+                           csrf_token=session.get("csrf_propostas", ""))
+
+
+@app.route("/logistica/pedidos/<int:id>", methods=["POST"])
+def atualizar_logistica_proposta(id):
+    from hmac import compare_digest
+    token = request.form.get("csrf_token", "")
+    esperado = session.get("csrf_propostas", "")
+    if not token or not esperado or not compare_digest(token, esperado):
+        return "Solicitação não autorizada.", 403
+    etapa = request.form.get("etapa", "")
+    transicoes = {
+        "Aguardando separação": {"Aguardando separação", "Em separação"},
+        "Em separação": {"Em separação", "Despachada"},
+        "Despachada": {"Despachada", "Entregue"},
+    }
+    transportadora = request.form.get("transportadora", "").strip()[:150]
+    rastreio = request.form.get("codigo_rastreamento", "").strip()[:150]
+    conexao = conectar()
+    proposta = conexao.execute("""
+        SELECT etapa_logistica FROM propostas
+        WHERE id = ? AND empresa_id = ? AND situacao = 'Aceita pelo cliente'
+    """, (id, session["empresa_id"])).fetchone()
+    if proposta is None:
+        conexao.close()
+        return "Pedido de expedição não encontrado.", 404
+    etapa_atual = proposta["etapa_logistica"] or "Aguardando separação"
+    if etapa not in transicoes.get(etapa_atual, set()):
+        conexao.close()
+        return "Etapa de expedição inválida.", 400
+    if etapa == "Despachada" and not transportadora:
+        conexao.close()
+        return "Informe a transportadora antes de despachar.", 400
+    data_despacho = date.today().isoformat() if etapa == "Despachada" else None
+    conexao.execute("""
+        UPDATE propostas SET etapa_logistica = ?, transportadora = ?,
+            codigo_rastreamento = ?,
+            data_despacho = COALESCE(?, data_despacho)
+        WHERE id = ? AND empresa_id = ?
+    """, (etapa, transportadora or None, rastreio or None, data_despacho,
+          id, session["empresa_id"]))
+    conexao.commit()
+    conexao.close()
+    return redirect(url_for("pedidos_logistica"))
+
+
+@app.route("/metas-comerciais", methods=["GET", "POST"])
+def metas_comerciais():
+    from decimal import Decimal, InvalidOperation
+    from hmac import compare_digest
+    from secrets import token_urlsafe
+
+    if session.get("perfil") != "Proprietario":
+        return "Somente o administrador pode definir as metas dos setores.", 403
+
+    empresa_id = session["empresa_id"]
+    competencia = request.values.get("competencia", date.today().strftime("%Y-%m"))
+    try:
+        datetime.strptime(competencia, "%Y-%m")
+    except ValueError:
+        return "Selecione um mês válido.", 400
+
+    if not session.get("csrf_metas_comerciais"):
+        session["csrf_metas_comerciais"] = token_urlsafe(32)
+
+    conexao = conectar()
+    if request.method == "POST":
+        token = request.form.get("csrf_token", "")
+        esperado = session.get("csrf_metas_comerciais", "")
+        if not token or not esperado or not compare_digest(token, esperado):
+            conexao.close()
+            return "Solicitação não autorizada.", 403
+
+        competencia = request.form.get("competencia", "").strip()
+        try:
+            datetime.strptime(competencia, "%Y-%m")
+            metas = {}
+            for setor in ("vendas", "locacoes"):
+                valores = []
+                for nivel in (1, 2, 3):
+                    texto = request.form.get(f"{setor}_meta_{nivel}", "").strip()
+                    valor = Decimal(texto.replace(".", "").replace(",", "."))
+                    if not valor.is_finite() or valor <= 0:
+                        raise ValueError("As três metas de cada setor devem ser maiores que zero.")
+                    valores.append(float(valor))
+                if valores != sorted(valores):
+                    raise ValueError(f"As metas de {setor} devem crescer da 1ª para a 3ª.")
+                for nivel, valor in enumerate(valores, start=1):
+                    metas[f"{setor}_meta_{nivel}"] = valor
+        except (ValueError, InvalidOperation) as erro:
+            conexao.close()
+            return str(erro) or "Confira os valores das metas.", 400
+
+        conexao.execute("""
+            INSERT INTO metas_comerciais (
+                empresa_id, competencia,
+                vendas_meta_1, vendas_meta_2, vendas_meta_3,
+                locacoes_meta_1, locacoes_meta_2, locacoes_meta_3,
+                atualizado_em
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(empresa_id, competencia) DO UPDATE SET
+                vendas_meta_1 = excluded.vendas_meta_1,
+                vendas_meta_2 = excluded.vendas_meta_2,
+                vendas_meta_3 = excluded.vendas_meta_3,
+                locacoes_meta_1 = excluded.locacoes_meta_1,
+                locacoes_meta_2 = excluded.locacoes_meta_2,
+                locacoes_meta_3 = excluded.locacoes_meta_3,
+                atualizado_em = excluded.atualizado_em
+        """, (
+            empresa_id, competencia,
+            metas["vendas_meta_1"], metas["vendas_meta_2"], metas["vendas_meta_3"],
+            metas["locacoes_meta_1"], metas["locacoes_meta_2"], metas["locacoes_meta_3"],
+            agora_sgf().isoformat(timespec="seconds"),
+        ))
+        conexao.commit()
+
+    metas = conexao.execute("""
+        SELECT * FROM metas_comerciais
+        WHERE empresa_id = ? AND competencia = ?
+    """, (empresa_id, competencia)).fetchone()
+    conexao.close()
+    return render_template(
+        "metas_comerciais.html", metas=metas, competencia=competencia,
+        csrf_token=session["csrf_metas_comerciais"],
+    )
 
 
 # ==========================================
@@ -2428,11 +3235,11 @@ def rh_acessos():
                 for faixa, dias_grupo in grupos_horarios.items()
             )
         if conta["acesso_personalizado"]:
-            acessos_por_usuario[conta["id"]] = [
+            acessos_por_usuario[conta["id"]] = sorted(normalizar_modulos_acesso([
                 linha["modulo"] for linha in conexao.execute("""
                     SELECT modulo FROM usuario_acessos WHERE usuario_id = ?
                 """, (conta["id"],)).fetchall()
-            ]
+            ]))
         else:
             acessos_por_usuario[conta["id"]] = sorted(
                 modulos_do_perfil(conta["perfil"])
@@ -2452,11 +3259,11 @@ def rh_acessos():
         """, (editar_id, empresa_id)).fetchone()
         if usuario_editar:
             if usuario_editar["acesso_personalizado"]:
-                acessos_editar = {
+                acessos_editar = normalizar_modulos_acesso({
                     linha["modulo"] for linha in conexao.execute("""
                         SELECT modulo FROM usuario_acessos WHERE usuario_id = ?
                     """, (editar_id,)).fetchall()
-                }
+                })
             else:
                 acessos_editar = modulos_do_perfil(usuario_editar["perfil"])
             horarios_editar = conexao.execute("""
@@ -2733,7 +3540,7 @@ def inicio():
 
 @app.route("/api/dashboard-vendas")
 def api_dashboard_vendas():
-    if session.get("perfil") not in ("Proprietario", "Financeiro", "Comercial"):
+    if not pode_ver_todos_os_setores_comerciais():
         return jsonify(erro="Acesso não permitido."), 403
 
     mes_selecionado = request.args.get("mes", date.today().strftime("%Y-%m"))
@@ -2826,8 +3633,11 @@ def api_dashboard_vendas():
 
 @app.route("/painel-comercial-tv")
 def painel_comercial_tv():
-    if session.get("perfil") not in ("Proprietario", "Comercial"):
-        return "Acesso permitido somente para o Comercial e o administrador.", 403
+    if (
+        session.get("perfil") != "Proprietario"
+        and "painel_tv" not in session.get("modulos", [])
+    ):
+        return "Este login não tem acesso ao painel de TV Comercial.", 403
     return render_template(
         "painel_comercial_tv.html",
         mes_atual=date.today().strftime("%Y-%m"),
@@ -2836,21 +3646,35 @@ def painel_comercial_tv():
 
 @app.route("/api/painel-comercial-tv")
 def api_painel_comercial_tv():
-    if session.get("perfil") not in ("Proprietario", "Comercial"):
-        return jsonify(erro="Acesso não permitido."), 403
+    if (
+        session.get("perfil") != "Proprietario"
+        and "painel_tv" not in session.get("modulos", [])
+    ):
+        return jsonify(erro="Este login não tem acesso ao painel de TV Comercial."), 403
     mes_selecionado = request.args.get("mes", date.today().strftime("%Y-%m"))
     try:
-        datetime.strptime(mes_selecionado, "%Y-%m")
+        referencia = datetime.strptime(mes_selecionado, "%Y-%m").date()
     except ValueError:
         return jsonify(erro="Mês inválido."), 400
-
-    dados_vendas = api_dashboard_vendas().get_json()
-    if not dados_vendas or "dias" not in dados_vendas:
-        return jsonify(erro="Não foi possível carregar os dados comerciais."), 400
 
     empresa_id = session.get("empresa_id")
     conexao = conectar()
     try:
+        vendas_diarias = conexao.execute("""
+            SELECT CAST(substr(data_venda, 9, 2) AS INTEGER) AS dia,
+                   COUNT(*) AS quantidade,
+                   COALESCE(SUM(valor_total), 0) AS valor
+            FROM vendas
+            WHERE empresa_id = ?
+              AND substr(data_venda, 1, 7) = ?
+            GROUP BY substr(data_venda, 9, 2)
+            ORDER BY dia
+        """, (empresa_id, mes_selecionado)).fetchall()
+        metas = conexao.execute("""
+            SELECT vendas_meta_1, vendas_meta_2, vendas_meta_3
+            FROM metas_comerciais
+            WHERE empresa_id = ? AND competencia = ?
+        """, (empresa_id, mes_selecionado)).fetchone()
         estoque = conexao.execute("""
             SELECT codigo, nome, categoria, quantidade_estoque, estoque_minimo
             FROM produtos
@@ -2860,7 +3684,38 @@ def api_painel_comercial_tv():
     finally:
         conexao.close()
 
-    return jsonify(**dados_vendas, estoque=[dict(item) for item in estoque])
+    vendas_por_dia = {
+        int(linha["dia"]): {
+            "quantidade": int(linha["quantidade"]),
+            "valor": float(linha["valor"] or 0),
+        }
+        for linha in vendas_diarias
+    }
+    quantidade_dias = __import__("calendar").monthrange(referencia.year, referencia.month)[1]
+    dias = [
+        {
+            "dia": dia,
+            "quantidade_vendas": vendas_por_dia.get(dia, {}).get("quantidade", 0),
+            "vendas": vendas_por_dia.get(dia, {}).get("valor", 0),
+        }
+        for dia in range(1, quantidade_dias + 1)
+    ]
+    total_vendas = sum(item["vendas"] for item in dias)
+    quantidade_vendas = sum(item["quantidade_vendas"] for item in dias)
+    metas_vendas = [
+        float(metas[f"vendas_meta_{nivel}"] or 0) if metas else 0
+        for nivel in range(1, 4)
+    ]
+
+    return jsonify(
+        mes=mes_selecionado,
+        total_vendas=float(total_vendas),
+        quantidade_vendas=quantidade_vendas,
+        ticket_medio=float(total_vendas / quantidade_vendas) if quantidade_vendas else 0,
+        metas_vendas=metas_vendas,
+        dias=dias,
+        estoque=[dict(item) for item in estoque],
+    )
 
 
 SITUACOES_CALIBRACAO = (
@@ -3056,6 +3911,17 @@ def editar_calibracao(calibracao_id):
                 dados["numero_certificado"], dados["observacoes"],
                 calibracao_id, empresa_id
             ))
+            if calibracao["locacao_id"]:
+                etapa_locacao = (
+                    "Pronta para transporte"
+                    if dados["situacao"] == "Concluída"
+                    and dados["resultado"] == "Aprovado"
+                    else "Aguardando calibração"
+                )
+                conexao.execute("""
+                    UPDATE locacoes SET etapa_operacional = ?
+                    WHERE id = ? AND empresa_id = ? AND situacao = 'Ativa'
+                """, (etapa_locacao, calibracao["locacao_id"], empresa_id))
             conexao.commit()
         finally:
             conexao.close()
@@ -3089,6 +3955,11 @@ def imprimir_calibracao(calibracao_id):
 @app.route("/locacoes", methods=["GET", "POST"])
 def locacoes():
     empresa_id = session["empresa_id"]
+    ver_locacoes_da_equipe = pode_ver_todos_os_setores_comerciais()
+    if session.get("perfil") == "Financeiro" and not ver_locacoes_da_equipe:
+        return "O Financeiro não tem acesso aos registros operacionais de locação.", 403
+    if not ver_locacoes_da_equipe and not session.get("colaborador_id"):
+        return "Este login precisa ser vinculado ao colaborador no RH para acessar as locações.", 403
     conexao = conectar()
     cursor = conexao.cursor()
 
@@ -3131,11 +4002,17 @@ def locacoes():
 
             raise
 
-        colaboradores_locacao = cursor.execute("""
+        colaboradores_comissionados = cursor.execute("""
             SELECT id, nome
             FROM colaboradores
             WHERE empresa_id = ? AND situacao = 'Ativo'
               AND comissionado_locacao = 1
+            ORDER BY nome
+        """, (empresa_id,)).fetchall()
+        responsaveis_locacao = cursor.execute("""
+            SELECT id, nome
+            FROM colaboradores
+            WHERE empresa_id = ? AND situacao = 'Ativo'
             ORDER BY nome
         """, (empresa_id,)).fetchall()
 
@@ -3153,7 +4030,7 @@ def locacoes():
             conexao.close()
             return "A base da comissão de locações está inválida. Revise as regras no RH.", 400
         percentual_locacao = None
-        if colaboradores_locacao:
+        if colaboradores_comissionados:
             if (
                 configuracao_locacao is None
                 or configuracao_locacao["percentual_comissao_locacao"] is None
@@ -3173,37 +4050,43 @@ def locacoes():
                 conexao.close()
                 return "O percentual de comissão de locação está inválido.", 400
 
-        colaborador_texto = request.form.get("colaborador_id", "").strip()
-        try:
-            colaborador_id = int(colaborador_texto) if colaborador_texto else None
-        except ValueError:
-            conexao.rollback()
-            conexao.close()
-            return "Selecione um colaborador responsável válido.", 400
+        if ver_locacoes_da_equipe:
+            colaborador_texto = request.form.get("colaborador_id", "").strip()
+            try:
+                colaborador_id = int(colaborador_texto) if colaborador_texto else None
+            except ValueError:
+                conexao.rollback()
+                conexao.close()
+                return "Selecione um colaborador responsável válido.", 400
+        else:
+            colaborador_id = session.get("colaborador_id")
 
         colaborador_responsavel = None
         if colaborador_id is not None:
             colaborador_responsavel = next(
-                (item for item in colaboradores_locacao if item["id"] == colaborador_id),
+                (item for item in responsaveis_locacao if item["id"] == colaborador_id),
                 None
             )
             if colaborador_responsavel is None:
                 conexao.rollback()
                 conexao.close()
-                return "O colaborador selecionado não está habilitado para comissão de locações.", 400
+                return "O colaborador responsável não está ativo.", 400
 
-        if base_comissao_locacao == "individual" and colaboradores_locacao:
-            if colaborador_responsavel is None:
+        if base_comissao_locacao == "individual" and colaboradores_comissionados:
+            if colaborador_responsavel is None or not any(
+                item["id"] == colaborador_responsavel["id"]
+                for item in colaboradores_comissionados
+            ):
                 conexao.rollback()
                 conexao.close()
-                return "Selecione o colaborador responsável por esta locação.", 400
+                return "Selecione um responsável habilitado para receber comissão de locação.", 400
             colaboradores_comissao = [colaborador_responsavel]
         else:
-            colaboradores_comissao = colaboradores_locacao
+            colaboradores_comissao = colaboradores_comissionados
 
         # Verifica se o equipamento está disponível
         equipamento = cursor.execute("""
-            SELECT id, situacao
+            SELECT id, nome, marca, modelo, numero_serie, tipo_gas, situacao
             FROM equipamentos
             WHERE id = ? AND empresa_id = ?
         """, (equipamento_id, empresa_id)).fetchone()
@@ -3229,7 +4112,7 @@ def locacoes():
 
         cliente = cursor.execute("""
             SELECT id FROM clientes
-            WHERE id = ? AND empresa_id = ?
+            WHERE id = ? AND empresa_id = ? AND cliente_locacoes = 1
         """, (cliente_id, empresa_id)).fetchone()
         if cliente is None:
             conexao.rollback()
@@ -3240,9 +4123,10 @@ def locacoes():
             INSERT INTO locacoes (
                 empresa_id, cliente_id, equipamento_id,
                 modalidade, data_retirada, data_prevista_devolucao,
-                valor, situacao, observacoes, colaborador_id
+                valor, situacao, observacoes, colaborador_id,
+                etapa_operacional
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'Ativa', ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Ativa', ?, ?, 'Aguardando calibração')
         """, (
             empresa_id, cliente_id, equipamento_id,
             modalidade, data_retirada_texto,
@@ -3251,6 +4135,20 @@ def locacoes():
         ))
         # Identifica a locação que acabou de ser cadastrada
         locacao_id = cursor.lastrowid
+
+        # Toda locação passa pelo laboratório antes de ser liberada para transporte.
+        cursor.execute("""
+            INSERT INTO calibracoes (
+                empresa_id, cliente_id, nome_equipamento, marca, modelo,
+                numero_serie, tipo_gas, data_entrada, situacao, resultado,
+                observacoes, locacao_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Recebido', 'Pendente', ?, ?)
+        """, (
+            empresa_id, cliente_id, equipamento["nome"], equipamento["marca"],
+            equipamento["modelo"], equipamento["numero_serie"] or "Não informado",
+            equipamento["tipo_gas"], date.today().isoformat(),
+            f"Calibração prévia ao envio da locação {locacao_id}.", locacao_id,
+        ))
 
         cursor.execute("""
             UPDATE equipamentos
@@ -3321,7 +4219,7 @@ def locacoes():
         return redirect(url_for("locacoes"))
 
     clientes = cursor.execute(
-        "SELECT * FROM clientes WHERE empresa_id = ? ORDER BY nome",
+        "SELECT * FROM clientes WHERE empresa_id = ? AND cliente_locacoes = 1 ORDER BY nome",
         (empresa_id,)
     ).fetchall()
 
@@ -3331,13 +4229,17 @@ def locacoes():
         ORDER BY nome
     """, (empresa_id,)).fetchall()
 
+    filtro_responsavel = "" if ver_locacoes_da_equipe else " AND id = ?"
+    parametros_responsaveis = (empresa_id,) if ver_locacoes_da_equipe else (
+        empresa_id, session.get("colaborador_id")
+    )
     colaboradores_locacao = cursor.execute("""
         SELECT id, nome
         FROM colaboradores
         WHERE empresa_id = ? AND situacao = 'Ativo'
-          AND comissionado_locacao = 1
+    """ + filtro_responsavel + """
         ORDER BY nome
-    """, (empresa_id,)).fetchall()
+    """, parametros_responsaveis).fetchall()
     configuracao_locacao = cursor.execute("""
         SELECT base_comissao_locacao
         FROM rh_configuracoes
@@ -3348,6 +4250,10 @@ def locacoes():
         if configuracao_locacao else "empresa"
     )
 
+    filtro_locacoes = "" if ver_locacoes_da_equipe else " AND locacoes.colaborador_id = ?"
+    parametros_locacoes = (empresa_id,) if ver_locacoes_da_equipe else (
+        empresa_id, session.get("colaborador_id")
+    )
     registros = cursor.execute("""
         SELECT locacoes.*, clientes.nome AS cliente_nome,
                equipamentos.nome AS equipamento_nome,
@@ -3359,14 +4265,31 @@ def locacoes():
           ON responsavel.id = locacoes.colaborador_id
           AND responsavel.empresa_id = locacoes.empresa_id
         WHERE locacoes.empresa_id = ?
+    """ + filtro_locacoes + """
         ORDER BY locacoes.id DESC
-    """, (empresa_id,)).fetchall()
+    """, parametros_locacoes).fetchall()
+
+    competencia_metas = date.today().strftime("%Y-%m")
+    metas_locacoes = cursor.execute("""
+        SELECT locacoes_meta_1, locacoes_meta_2, locacoes_meta_3
+        FROM metas_comerciais
+        WHERE empresa_id = ? AND competencia = ?
+    """, (empresa_id, competencia_metas)).fetchone()
+    filtro_valor_locacao = "" if ver_locacoes_da_equipe else " AND colaborador_id = ?"
+    parametros_valor_locacao = (empresa_id, competencia_metas) if ver_locacoes_da_equipe else (
+        empresa_id, competencia_metas, session.get("colaborador_id")
+    )
+    valor_contratos_mes = cursor.execute("""
+        SELECT COALESCE(SUM(valor), 0)
+        FROM locacoes
+        WHERE empresa_id = ? AND substr(data_retirada, 1, 7) = ?
+          AND situacao != 'Cancelada'
+    """ + filtro_valor_locacao, parametros_valor_locacao).fetchone()[0]
 
 
     conexao.close()
 
     # Data atual para identificar locações atrasadas
-    from datetime import date
     hoje = date.today().isoformat()
 
     return render_template(
@@ -3376,7 +4299,11 @@ def locacoes():
         colaboradores_locacao=colaboradores_locacao,
         base_comissao_locacao=base_comissao_locacao,
         registros=registros,
-        hoje=hoje
+        hoje=hoje,
+        competencia_metas=competencia_metas,
+        metas_locacoes=metas_locacoes,
+        valor_contratos_mes=valor_contratos_mes,
+        ver_locacoes_da_equipe=ver_locacoes_da_equipe,
     )
 
 
@@ -3405,6 +4332,7 @@ def devolver_locacao(locacao_id):
         conexao.execute("""
             UPDATE locacoes
             SET situacao = 'Finalizada',
+                etapa_operacional = 'Devolvida',
                 data_devolucao = ?
             WHERE id = ?
               AND empresa_id = ?
@@ -3426,6 +4354,70 @@ def devolver_locacao(locacao_id):
         conexao.close()
 
     return redirect(url_for("locacoes"))
+
+
+@app.route("/logistica/locacoes")
+def locacoes_logistica():
+    from secrets import token_urlsafe
+    if not session.get("csrf_propostas"):
+        session["csrf_propostas"] = token_urlsafe(32)
+    conexao = conectar()
+    registros = conexao.execute("""
+        SELECT l.id, l.data_retirada, l.data_prevista_devolucao,
+               l.etapa_operacional, l.transportadora, l.codigo_rastreamento,
+               l.data_despacho, c.nome AS cliente, c.telefone, c.endereco,
+               e.nome AS equipamento, e.numero_serie
+        FROM locacoes l
+        JOIN clientes c ON c.id = l.cliente_id AND c.empresa_id = l.empresa_id
+        JOIN equipamentos e ON e.id = l.equipamento_id AND e.empresa_id = l.empresa_id
+        WHERE l.empresa_id = ? AND l.etapa_operacional IN
+              ('Pronta para transporte', 'Despachada', 'Entregue')
+        ORDER BY l.id DESC
+    """, (session["empresa_id"],)).fetchall()
+    conexao.close()
+    return render_template("locacoes_logistica.html", registros=registros,
+                           csrf_token=session["csrf_propostas"])
+
+
+@app.route("/logistica/locacoes/<int:locacao_id>", methods=["POST"])
+def atualizar_etapa_locacao(locacao_id):
+    from hmac import compare_digest
+    token = request.form.get("csrf_token", "")
+    esperado = session.get("csrf_propostas", "")
+    if not token or not esperado or not compare_digest(token, esperado):
+        return "Solicitação não autorizada.", 403
+    etapa = request.form.get("etapa", "")
+    conexao = conectar()
+    locacao = conexao.execute("""
+        SELECT etapa_operacional FROM locacoes
+        WHERE id = ? AND empresa_id = ? AND situacao = 'Ativa'
+    """, (locacao_id, session["empresa_id"])).fetchone()
+    if not locacao:
+        conexao.close()
+        return "Locação não encontrada para expedição.", 404
+    etapa_atual = locacao["etapa_operacional"]
+    transicoes = {
+        "Pronta para transporte": "Despachada",
+        "Despachada": "Entregue",
+    }
+    if transicoes.get(etapa_atual) != etapa:
+        conexao.close()
+        return "Etapa de transporte inválida.", 400
+    transportadora = request.form.get("transportadora", "").strip()[:150]
+    rastreio = request.form.get("codigo_rastreamento", "").strip()[:150]
+    if etapa == "Despachada" and not transportadora:
+        conexao.close()
+        return "Informe a transportadora antes do despacho.", 400
+    data_despacho = date.today().isoformat() if etapa == "Despachada" else None
+    conexao.execute("""
+        UPDATE locacoes SET etapa_operacional = ?, transportadora = ?,
+            codigo_rastreamento = ?, data_despacho = COALESCE(?, data_despacho)
+        WHERE id = ? AND empresa_id = ?
+    """, (etapa, transportadora or None, rastreio or None,
+          data_despacho, locacao_id, session["empresa_id"]))
+    conexao.commit()
+    conexao.close()
+    return redirect(url_for("locacoes_logistica"))
 
 # ==========================================
 # CONTAS A RECEBER
@@ -3899,15 +4891,23 @@ def login():
                 if usuario["deve_alterar_senha"]:
                     return redirect(url_for("alterar_senha_primeiro_acesso"))
                 destinos = (
-                    ("painel_tv", "painel_comercial_tv"),
+                    ("vendas", "vendas"),
+                    ("supervisao_comercial", "supervisao_comercial"),
+                    ("locacoes", "locacoes"),
                     ("visao_geral", "inicio"),
                     ("comercial", "vendas"),
                     ("estoque_consulta", "estoque_consulta"),
                     ("logistica", "produtos"),
                     ("rh", "recursos_humanos"),
                     ("financeiro", "fluxo_caixa"),
+                    ("painel_tv", "painel_comercial_tv"),
                 )
                 for modulo, endpoint in destinos:
+                    if modulo == "visao_geral" and not (
+                        usuario["perfil"] == "Proprietario"
+                        or "supervisao_comercial" in modulos
+                    ):
+                        continue
                     if modulo in modulos:
                         return redirect(url_for(endpoint))
                 session.clear()
@@ -3930,7 +4930,8 @@ def login():
             if usuario["perfil"] == "Comercial":
                 return redirect(url_for("vendas"))
 
-            # Proprietario e Financeiro entram no painel principal
+            if usuario["perfil"] == "Financeiro":
+                return redirect(url_for("fluxo_caixa"))
             return redirect(url_for("inicio"))
 
 
@@ -4255,15 +5256,23 @@ def alterar_senha_primeiro_acesso():
         conexao.close()
         if session.get("acesso_personalizado"):
             destinos = (
-                ("painel_tv", "painel_comercial_tv"),
+                ("vendas", "vendas"),
+                ("supervisao_comercial", "supervisao_comercial"),
+                ("locacoes", "locacoes"),
                 ("visao_geral", "inicio"),
                 ("comercial", "vendas"),
                 ("estoque_consulta", "estoque_consulta"),
                 ("logistica", "produtos"),
                 ("rh", "recursos_humanos"),
                 ("financeiro", "fluxo_caixa"),
+                ("painel_tv", "painel_comercial_tv"),
             )
             for modulo, endpoint in destinos:
+                if modulo == "visao_geral" and not (
+                    session.get("perfil") == "Proprietario"
+                    or "supervisao_comercial" in session.get("modulos", [])
+                ):
+                    continue
                 if modulo in session.get("modulos", []):
                     return redirect(url_for(endpoint))
         if session.get("perfil") == "Logistica":
@@ -4302,15 +5311,23 @@ def alterar_senha_primeiro_acesso():
             session.pop("csrf_troca_senha", None)
             if session.get("acesso_personalizado"):
                 destinos = (
-                    ("painel_tv", "painel_comercial_tv"),
+                    ("vendas", "vendas"),
+                    ("supervisao_comercial", "supervisao_comercial"),
+                    ("locacoes", "locacoes"),
                     ("visao_geral", "inicio"),
                     ("comercial", "vendas"),
                     ("estoque_consulta", "estoque_consulta"),
                     ("logistica", "produtos"),
                     ("rh", "recursos_humanos"),
                     ("financeiro", "fluxo_caixa"),
+                    ("painel_tv", "painel_comercial_tv"),
                 )
                 for modulo, endpoint in destinos:
+                    if modulo == "visao_geral" and not (
+                        session.get("perfil") == "Proprietario"
+                        or "supervisao_comercial" in session.get("modulos", [])
+                    ):
+                        continue
                     if modulo in session.get("modulos", []):
                         return redirect(url_for(endpoint))
             if session.get("perfil") == "Logistica":
@@ -4351,11 +5368,91 @@ def logout():
 # ==========================================
 
 
+@app.route("/supervisao-comercial")
+def supervisao_comercial():
+    if not pode_ver_todos_os_setores_comerciais():
+        return "Acesso restrito à supervisão comercial.", 403
+    competencia = request.args.get("mes", date.today().strftime("%Y-%m"))
+    try:
+        datetime.strptime(competencia, "%Y-%m")
+    except ValueError:
+        return "Selecione um mês válido.", 400
+    conexao = conectar()
+    empresa_id = session["empresa_id"]
+    vendas_por_pessoa = conexao.execute("""
+        SELECT COALESCE(col.nome, 'Sem vendedor atribuído') AS colaborador,
+               COUNT(DISTINCT v.id) AS quantidade,
+               COALESCE(SUM(v.valor_total), 0) AS total
+        FROM vendas v
+        LEFT JOIN colaboradores col
+          ON col.id = v.vendedor_id AND col.empresa_id = v.empresa_id
+        WHERE v.empresa_id = ? AND substr(v.data_venda, 1, 7) = ?
+        GROUP BY v.vendedor_id, col.nome
+        ORDER BY total DESC, colaborador COLLATE NOCASE
+    """, (empresa_id, competencia)).fetchall()
+    vendas_detalhadas = conexao.execute("""
+        SELECT v.id, v.data_venda, v.valor_total,
+               COALESCE(col.nome, 'Sem vendedor atribuído') AS colaborador,
+               COALESCE(cl.nome, 'Cliente não informado') AS cliente,
+               COALESCE((
+                   SELECT GROUP_CONCAT(COALESCE(prod.nome, 'Produto') || ' (' || iv.quantidade || ')', ', ')
+                   FROM itens_venda iv
+                   LEFT JOIN produtos prod ON prod.id = iv.produto_id AND prod.empresa_id = iv.empresa_id
+                   WHERE iv.venda_id = v.id AND iv.empresa_id = v.empresa_id
+               ), 'Sem itens') AS itens
+        FROM vendas v
+        LEFT JOIN colaboradores col ON col.id = v.vendedor_id AND col.empresa_id = v.empresa_id
+        LEFT JOIN clientes cl ON cl.id = v.cliente_id AND cl.empresa_id = v.empresa_id
+        WHERE v.empresa_id = ? AND substr(v.data_venda, 1, 7) = ?
+        ORDER BY v.data_venda DESC, v.id DESC
+    """, (empresa_id, competencia)).fetchall()
+    locacoes_por_pessoa = conexao.execute("""
+        SELECT COALESCE(col.nome, 'Sem responsável atribuído') AS colaborador,
+               COUNT(DISTINCT l.id) AS quantidade,
+               COALESCE(SUM(l.valor), 0) AS total
+        FROM locacoes l
+        LEFT JOIN colaboradores col
+          ON col.id = l.colaborador_id AND col.empresa_id = l.empresa_id
+        WHERE l.empresa_id = ? AND substr(l.data_retirada, 1, 7) = ?
+          AND l.situacao != 'Cancelada'
+        GROUP BY l.colaborador_id, col.nome
+        ORDER BY total DESC, colaborador COLLATE NOCASE
+    """, (empresa_id, competencia)).fetchall()
+    locacoes_detalhadas = conexao.execute("""
+        SELECT l.id, l.data_retirada, l.valor, l.situacao,
+               COALESCE(col.nome, 'Sem responsável atribuído') AS colaborador,
+               COALESCE(cl.nome, 'Cliente não informado') AS cliente,
+               COALESCE(eq.nome, 'Equipamento') AS equipamento
+        FROM locacoes l
+        LEFT JOIN colaboradores col ON col.id = l.colaborador_id AND col.empresa_id = l.empresa_id
+        LEFT JOIN clientes cl ON cl.id = l.cliente_id AND cl.empresa_id = l.empresa_id
+        LEFT JOIN equipamentos eq ON eq.id = l.equipamento_id AND eq.empresa_id = l.empresa_id
+        WHERE l.empresa_id = ? AND substr(l.data_retirada, 1, 7) = ?
+          AND l.situacao != 'Cancelada'
+        ORDER BY l.data_retirada DESC, l.id DESC
+    """, (empresa_id, competencia)).fetchall()
+    conexao.close()
+    return render_template(
+        "supervisao_comercial.html", competencia=competencia,
+        vendas_por_pessoa=vendas_por_pessoa,
+        vendas_detalhadas=vendas_detalhadas,
+        locacoes_por_pessoa=locacoes_por_pessoa,
+        locacoes_detalhadas=locacoes_detalhadas,
+        total_vendas=sum(float(x["total"] or 0) for x in vendas_por_pessoa),
+        total_locacoes=sum(float(x["total"] or 0) for x in locacoes_por_pessoa),
+    )
+
+
 @app.route("/vendas", methods=["GET", "POST"])
 def vendas():
 
     mes_atual = date.today().strftime("%Y-%m")
     empresa_id = session["empresa_id"]
+    ver_vendas_da_equipe = pode_ver_todos_os_setores_comerciais()
+    if session.get("perfil") == "Financeiro" and not ver_vendas_da_equipe:
+        return "O Financeiro não tem acesso aos registros operacionais de vendas.", 403
+    if not ver_vendas_da_equipe and not session.get("colaborador_id"):
+        return "Este login precisa ser vinculado ao colaborador no RH para acessar as vendas.", 403
 
    
     # Registro seguro de uma venda
@@ -4380,6 +5477,9 @@ def vendas():
         except (ValueError, TypeError):
             return "Cliente, produto, vendedor ou quantidade inválida.", 400
 
+        if not ver_vendas_da_equipe:
+            vendedor_id = session.get("colaborador_id")
+
         if cliente_id <= 0 or produto_id <= 0 or quantidade <= 0:
             return "Informe dados validos para a venda.", 400
 
@@ -4391,7 +5491,7 @@ def vendas():
 
             cliente = conexao_venda.execute("""
                 SELECT id FROM clientes
-                WHERE id = ? AND empresa_id = ?
+                WHERE id = ? AND empresa_id = ? AND cliente_vendas = 1
             """, (cliente_id, empresa_id)).fetchone()
 
             if cliente is None:
@@ -4572,6 +5672,10 @@ def vendas():
     conexao = conectar()
 
     try:
+        filtro_vendedor = "" if ver_vendas_da_equipe else " AND v.vendedor_id = ?"
+        parametros_vendas = (empresa_id, mes_atual) if ver_vendas_da_equipe else (
+            empresa_id, mes_atual, session.get("colaborador_id")
+        )
         lista_vendas = conexao.execute("""
             SELECT
                 v.id,
@@ -4614,8 +5718,9 @@ def vendas():
                 AND item.origem = 'vendas_empresa'
             WHERE v.empresa_id = ?
               AND substr(v.data_venda, 1, 7) = ?
+        """ + filtro_vendedor + """
             ORDER BY v.data_venda DESC, v.id DESC
-        """, (empresa_id, mes_atual)).fetchall()
+        """, parametros_vendas).fetchall()
 
      
         # Indicadores de vendas do mes
@@ -4625,6 +5730,12 @@ def vendas():
             float(venda["valor_total"] or 0)
             for venda in lista_vendas
         )
+
+        metas_vendas = conexao.execute("""
+            SELECT vendas_meta_1, vendas_meta_2, vendas_meta_3
+            FROM metas_comerciais
+            WHERE empresa_id = ? AND competencia = ?
+        """, (empresa_id, mes_atual)).fetchone()
    
 
      
@@ -4632,7 +5743,7 @@ def vendas():
         lista_clientes = conexao.execute("""
             SELECT id, nome
             FROM clientes
-            WHERE empresa_id = ?
+            WHERE empresa_id = ? AND cliente_vendas = 1
             ORDER BY nome
         """, (empresa_id,)).fetchall()
 
@@ -4645,13 +5756,18 @@ def vendas():
             ORDER BY nome
         """, (empresa_id,)).fetchall()
 
+        filtro_lista_vendedores = "" if ver_vendas_da_equipe else " AND id = ?"
+        parametros_vendedores = (empresa_id,) if ver_vendas_da_equipe else (
+            empresa_id, session.get("colaborador_id")
+        )
         vendedores = conexao.execute("""
             SELECT id, nome
             FROM colaboradores
             WHERE empresa_id = ? AND situacao = 'Ativo'
               AND comissionado = 1
+        """ + filtro_lista_vendedores + """
             ORDER BY nome
-        """, (empresa_id,)).fetchall()
+        """, parametros_vendedores).fetchall()
 
         configuracao_comissao = conexao.execute("""
             SELECT percentual_comissao, base_comissao,
@@ -4681,7 +5797,10 @@ def vendas():
         percentual_comissao=percentual_comissao,
         base_comissao=base_comissao,
         total_vendas_mes=total_vendas_mes,
-        faturamento_mes=faturamento_mes
+        faturamento_mes=faturamento_mes,
+        metas_vendas=metas_vendas,
+        pode_escolher_vendedor=ver_vendas_da_equipe,
+        vendedor_logado=(vendedores[0]["nome"] if not ver_vendas_da_equipe and vendedores else None),
     )
 
 

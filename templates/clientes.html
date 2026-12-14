@@ -141,6 +141,10 @@
     column-gap: 16px;
     row-gap: 12px;
 }
+    .setores-cliente { display:flex; gap:16px; flex-wrap:wrap; padding:10px 12px; background:#F4F7FB; border:1px solid #DCE3EC; border-radius:7px; }
+    .setores-cliente label { display:flex; align-items:center; gap:7px; }
+    .setores-cliente input { width:auto; margin:0; }
+    .badge-setor-cliente { display:inline-block; margin:2px 4px 2px 0; padding:4px 8px; border-radius:14px; background:#E8EEF5; color:#17365D; font-size:11px; font-weight:bold; }
 
     .campo-cliente {
     display: flex;
@@ -216,7 +220,7 @@
     }
 </style>
 
-<div class="topo-clientes">
+<div class="topo-clientes marca-dagua-kebos">
     <div>
         <h1>Gestão de Clientes</h1>
        <p class="subtitulo" style="color:#46566A;">
@@ -294,6 +298,21 @@
         <div class="campo-cliente campo-inteiro">
             <label for="cliente-endereco">Endereço</label>
             <input id="cliente-endereco" name="endereco">
+        </div>
+        <div class="campo-cliente campo-inteiro">
+            <label>Atuação do cliente</label>
+            {% if pode_vendas and pode_locacoes %}
+            <div class="setores-cliente">
+                <label><input type="checkbox" name="cliente_vendas" value="1" checked> Vendas</label>
+                <label><input type="checkbox" name="cliente_locacoes" value="1"> Locações</label>
+            </div>
+            {% elif pode_vendas %}
+            <input type="hidden" name="cliente_vendas" value="1">
+            <p style="margin:0;color:#64748B;font-size:13px;">Este cadastro será associado ao setor de Vendas.</p>
+            {% else %}
+            <input type="hidden" name="cliente_locacoes" value="1">
+            <p style="margin:0;color:#64748B;font-size:13px;">Este cadastro será associado ao setor de Locações.</p>
+            {% endif %}
         </div>
     </div>
 
@@ -514,6 +533,7 @@
                 <th scope="col">Nome do cliente</th>
                 <th scope="col">CPF/CNPJ</th>
                 <th scope="col">Telefone</th>
+                <th scope="col">Setores</th>
                 <th scope="col">Ações</th>
             </tr>
         </thead>
@@ -529,6 +549,10 @@
                     </td>
                     <td>
                         {{ cliente["telefone"] or "Não informado" }}
+                    </td>
+                    <td>
+                        {% if cliente["cliente_vendas"] %}<span class="badge-setor-cliente">Vendas</span>{% endif %}
+                        {% if cliente["cliente_locacoes"] %}<span class="badge-setor-cliente">Locações</span>{% endif %}
                     </td>
                     <td>
                         <div class="acoes-cliente">
@@ -549,7 +573,7 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="4" class="lista-vazia">
+                    <td colspan="5" class="lista-vazia">
                         Nenhum cliente cadastrado.
                     </td>
                 </tr>

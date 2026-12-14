@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block titulo %}Revisar proposta {{ proposta['numero'] }} - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+    .revisao-pagina { color:#263445; }
+    .cabecalho-revisao,.cartao-revisao { background:#FFFFFF; border:1px solid #DCE3EC; border-radius:10px; padding:22px; margin-bottom:18px; }
+    .cabecalho-revisao { background:#C5D5E8; border:0; }
+    .cabecalho-revisao h1 { margin:0 0 5px; color:#1E293B; font-size:22px; }
+    .cabecalho-revisao p { margin:0; color:#46566A; font-size:14px; }
+    .retorno-financeiro { margin-bottom:18px; padding:13px 15px; background:#FFF7ED; border:1px solid #FED7AA; border-left:4px solid #EA580C; border-radius:7px; color:#7C2D12; }
+    .retorno-financeiro strong { display:block; margin-bottom:4px; }
+    .erro-revisao { margin-bottom:16px; padding:11px 13px; background:#FDECEC; border:1px solid #F5C2C2; border-radius:7px; color:#A12626; }
+    .form-revisao { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 18px; }
+    .form-revisao label { display:block; margin-bottom:5px; color:#46566A; font-size:13px; font-weight:bold; }
+    .form-revisao input,.form-revisao textarea,.item-revisao input,.item-revisao select { width:100%; box-sizing:border-box; padding:9px 11px; border:1px solid #B8CADD; border-radius:6px; font:inherit; }
+    .form-revisao textarea { min-height:72px; resize:vertical; }
+    .campo-revisao-inteiro { grid-column:1 / -1; }
+    .itens-revisao { overflow-x:auto; }
+    .item-revisao { display:grid; grid-template-columns:minmax(150px,1fr) minmax(180px,1.5fr) 90px 130px 95px 38px; gap:9px; align-items:center; min-width:790px; margin-bottom:9px; }
+    .item-revisao button { border:0; border-radius:6px; padding:9px; background:#B42318; color:#FFFFFF; cursor:pointer; }
+    .total-revisao { margin:14px 0 0; color:#17365D; font-size:16px; font-weight:bold; text-align:right; }
+    .acoes-revisao { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+    .acoes-revisao button,.botao-revisao { display:inline-block; padding:10px 16px; border:0; border-radius:6px; background:#17365D; color:#FFFFFF; font-weight:bold; text-decoration:none; cursor:pointer; }
+    .botao-voltar-revisao { background:#E8EEF5; color:#17365D; }
+    @media(max-width:700px) { .form-revisao { grid-template-columns:1fr; } .campo-revisao-inteiro { grid-column:auto; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+<main class="revisao-pagina">
+    <header class="cabecalho-revisao marca-dagua-kebos">
+        <h1>Revisar proposta {{ proposta['numero'] }}</h1>
+        <p>Atualize os dados solicitados e reenvie a proposta para análise financeira.</p>
+    </header>
+
+    <section class="cartao-revisao">
+        <div class="retorno-financeiro">
+            <strong>Retorno do Financeiro</strong>
+            {{ proposta['condicoes_aprovadas'] or 'O Financeiro solicitou a revisão desta proposta.' }}
+        </div>
+        {% if erro %}<div class="erro-revisao" role="alert">{{ erro }}</div>{% endif %}
+
+        <form method="post" id="form-revisao-proposta">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-revisao">
+                <div>
+                    <label>Cliente</label>
+                    <input value="{{ proposta['cliente'] }}" readonly>
+                </div>
+                <div>
+                    <label for="validade-revisao">Válida até</label>
+                    <input id="validade-revisao" type="date" name="validade" value="{{ proposta['validade'] or '' }}">
+                </div>
+                <div class="campo-revisao-inteiro">
+                    <label>Itens da proposta</label>
+                    <div class="itens-revisao" id="itens-revisao">
+                        {% for item in itens %}
+                        <div class="item-revisao">
+                            <select name="produto_id[]" aria-label="Produto do item">
+                                <option value="" {% if not item['produto_id'] %}selected{% endif %}>Item manual</option>
+                                {% for produto in produtos %}<option value="{{ produto['id'] }}" data-nome="{{ produto['nome']|e }}" data-preco="{{ produto['preco_venda'] or 0 }}" {% if produto['id'] == item['produto_id'] %}selected{% endif %}>{{ produto['nome'] }}</option>{% endfor %}
+                            </select>
+                            <input name="descricao[]" maxlength="200" placeholder="Descrição do produto/serviço" value="{{ item['descricao'] }}" required>
+                            <input name="quantidade[]" inputmode="decimal" aria-label="Quantidade" value="{{ item['quantidade']|numero_br }}" required>
+                            <input name="preco_unitario[]" inputmode="decimal" placeholder="Preço base" aria-label="Preço base" value="{{ (item['preco_referencia'] or item['preco_unitario'])|numero_br }}" required>
+                            <input name="desconto_percentual[]" inputmode="decimal" placeholder="Desconto %" aria-label="Desconto percentual" value="{{ item['desconto_percentual']|numero_br }}">
+                            <button type="button" aria-label="Remover item">×</button>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <button class="botao-revisao botao-voltar-revisao" type="button" id="adicionar-item-revisao">Adicionar item</button>
+                    <p class="total-revisao">Total atualizado: <span id="total-revisao">R$ {{ proposta['valor_total']|numero_br }}</span></p>
+                </div>
+                <div>
+                    <label for="prazo-revisao">Prazo de entrega/execução</label>
+                    <input id="prazo-revisao" name="prazo_entrega" maxlength="300" value="{{ proposta['prazo_entrega'] or '' }}">
+                </div>
+                <div>
+                    <label for="condicoes-revisao">Condições comerciais solicitadas</label>
+                    <input id="condicoes-revisao" name="condicoes" maxlength="2000" value="{{ proposta['condicoes'] or '' }}">
+                </div>
+                <div class="campo-revisao-inteiro">
+                    <label for="observacoes-revisao">Observações</label>
+                    <textarea id="observacoes-revisao" name="observacoes" maxlength="2000">{{ proposta['observacoes'] or '' }}</textarea>
+                </div>
+            </div>
+            <div class="acoes-revisao">
+                <button type="submit">Salvar e enviar para nova análise</button>
+                <a class="botao-revisao botao-voltar-revisao" href="{{ url_for('visualizar_proposta', id=proposta['id']) }}">Cancelar</a>
+            </div>
+        </form>
+    </section>
+</main>
+
+<template id="modelo-item-revisao">
+    <div class="item-revisao">
+        <select name="produto_id[]" aria-label="Produto do item">
+            <option value="">Item manual</option>
+            {% for produto in produtos %}<option value="{{ produto['id'] }}" data-nome="{{ produto['nome']|e }}" data-preco="{{ produto['preco_venda'] or 0 }}">{{ produto['nome'] }}</option>{% endfor %}
+        </select>
+        <input name="descricao[]" maxlength="200" placeholder="Descrição do produto/serviço" required>
+        <input name="quantidade[]" inputmode="decimal" aria-label="Quantidade" value="1" required>
+        <input name="preco_unitario[]" inputmode="decimal" placeholder="Preço base" aria-label="Preço base" required>
+        <input name="desconto_percentual[]" inputmode="decimal" placeholder="Desconto %" aria-label="Desconto percentual" value="0">
+        <button type="button" aria-label="Remover item">×</button>
+    </div>
+</template>
+<script>
+(() => {
+    const lista = document.getElementById("itens-revisao");
+    const modelo = document.getElementById("modelo-item-revisao");
+    const adicionar = document.getElementById("adicionar-item-revisao");
+    const total = document.getElementById("total-revisao");
+    if (!lista || !modelo || !adicionar) return;
+
+    const numero = (valor) => {
+        const texto = (valor || "0").trim();
+        return Number(texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto);
+    };
+    const moeda = (valor) => valor.toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
+    function atualizarTotal() {
+        let soma = 0;
+        lista.querySelectorAll(".item-revisao").forEach((item) => {
+            const quantidade = numero(item.querySelector('[name="quantidade[]"]').value);
+            const preco = numero(item.querySelector('[name="preco_unitario[]"]').value);
+            const desconto = numero(item.querySelector('[name="desconto_percentual[]"]').value);
+            if ([quantidade, preco, desconto].every(Number.isFinite)) {
+                soma += quantidade * preco * (100 - desconto) / 100;
+            }
+        });
+        total.textContent = moeda(soma);
+    }
+    function ativarItem(item) {
+        const produto = item.querySelector("select");
+        produto.addEventListener("change", () => {
+            const opcao = produto.selectedOptions[0];
+            if (!produto.value) return;
+            item.querySelector('[name="descricao[]"]').value = opcao.dataset.nome || "";
+            const preco = Number(opcao.dataset.preco);
+            if (Number.isFinite(preco)) {
+                item.querySelector('[name="preco_unitario[]"]').value = preco.toFixed(2).replace(".", ",");
+            }
+            atualizarTotal();
+        });
+        item.querySelectorAll("input").forEach((campo) => campo.addEventListener("input", atualizarTotal));
+        item.querySelector("button").addEventListener("click", () => {
+            if (lista.children.length > 1) item.remove();
+            else {
+                item.querySelector("select").value = "";
+                item.querySelector('[name="descricao[]"]').value = "";
+                item.querySelector('[name="quantidade[]"]').value = "1";
+                item.querySelector('[name="preco_unitario[]"]').value = "";
+                item.querySelector('[name="desconto_percentual[]"]').value = "0";
+            }
+            atualizarTotal();
+        });
+    }
+    lista.querySelectorAll(".item-revisao").forEach(ativarItem);
+    adicionar.addEventListener("click", () => {
+        const item = modelo.content.firstElementChild.cloneNode(true);
+        lista.appendChild(item);
+        ativarItem(item);
+    });
+    atualizarTotal();
+})();
+</script>
+{% endblock %}

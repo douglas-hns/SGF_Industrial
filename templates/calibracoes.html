@@ -49,7 +49,7 @@
 {% endblock %}
 {% block conteudo %}
 <div class="pagina-calibracoes">
-    <header class="topo-calibracoes">
+    <header class="topo-calibracoes marca-dagua-kebos">
         <div>
             <h1>Calibrações de equipamentos</h1>
             <p>Registre os equipamentos recebidos dos clientes e acompanhe cada serviço.</p>
@@ -82,7 +82,7 @@
                 <thead>
                     <tr>
                         <th>Cliente</th><th>Equipamento</th><th>Número de série</th>
-                        <th>Entrada</th><th>Técnico</th><th>Resultado</th>
+                        <th>Entrada</th><th>Origem</th><th>Técnico</th><th>Resultado</th>
                         <th>Situação</th><th>Próxima calibração</th><th>Ações</th>
                     </tr>
                 </thead>
@@ -93,6 +93,7 @@
                         <td><strong>{{ registro.nome_equipamento }}</strong><br>{{ registro.marca or '' }} {{ registro.modelo or '' }}{% if registro.tipo_gas %}<br>Gás: {{ registro.tipo_gas }}{% endif %}</td>
                         <td>{{ registro.numero_serie }}</td>
                         <td>{{ registro.data_entrada|data_br }}</td>
+                        <td>{{ ('Locação #' ~ registro.locacao_id) if registro.locacao_id else 'Serviço avulso' }}</td>
                         <td>{{ registro.tecnico_responsavel or 'Não definido' }}</td>
                         <td><span class="selo-calibracao resultado-{{ registro.resultado|lower|replace(' ', '-')|replace('á','a')|replace('é','e')|replace('í','i')|replace('ó','o')|replace('ú','u')|replace('ç','c') }}">{{ registro.resultado }}</span></td>
                         <td><span class="selo-calibracao situacao-{{ registro.situacao|lower|replace(' ', '-')|replace('ã','a')|replace('ç','c')|replace('í','i') }}">{{ registro.situacao }}</span></td>
@@ -105,7 +106,7 @@
                         </td>
                     </tr>
                     {% else %}
-                    <tr><td colspan="9" class="vazio-calibracao">Nenhuma calibração registrada.</td></tr>
+                    <tr><td colspan="10" class="vazio-calibracao">Nenhuma calibração registrada.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

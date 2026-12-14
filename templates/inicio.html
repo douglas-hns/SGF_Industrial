@@ -5,6 +5,8 @@
 
 .container { width:100%; margin:0; }
 .header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px; padding:14px 18px; background:#C5D5E8; border:none; border-radius:6px; box-shadow:none; }
+.header-identidade { display:flex; align-items:center; gap:14px; min-width:0; }
+.header-logo-kebos { display:block; width:190px; height:62px; flex:none; object-fit:contain; object-position:center; background:transparent; border-radius:0; mix-blend-mode:multiply; }
 .header h1 { color:#1E293B; font-size:22px; font-weight:600; margin:0 0 4px; }
 .header p { color:#46566A; font-size:14px; margin:0; }
 .header strong { background:#E5EDF7; color:#17365D; padding:7px 14px; border-radius:20px; font-size:12px; }
@@ -24,6 +26,14 @@
 .card--a-pagar h2 { color:#C2410C; }
 .panel { margin-bottom:20px; }
 .panel h2 { color:#1E3A5F; font-size:19px; margin:0 0 16px; }
+.painel-resumo-estoque { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; align-items:start; margin-bottom:20px; }
+.resumo-financeiro,.controle-estoque { min-width:0; margin:0; padding:16px 18px; background:#FFFFFF; }
+.resumo-financeiro p { margin:0 0 8px; font-size:13px; line-height:1.45; }
+.resumo-financeiro .botao { margin-top:8px; padding:8px 12px; }
+.controle-estoque .cabecalho-estoque h2 { font-size:19px !important; }
+.controle-estoque .cabecalho-estoque p { font-size:12px !important; margin-top:4px !important; }
+.controle-estoque .aviso-estoque { padding:12px !important; margin-top:14px !important; }
+.controle-estoque .botao { margin-top:12px !important; padding:8px 12px; }
 .titulo-secao { background:#E8EEF5; border:none; border-radius:5px; padding:12px 15px; margin-bottom:18px; }
 .titulo-secao h2 { color:#1E3A5F; margin:0; font-size:19px; font-weight:700; }
 .botao { display:inline-block; margin-top:16px; background:#17365D; color:#FFFFFF; padding:10px 16px; border-radius:6px; text-decoration:none; font-size:13px; font-weight:600; border:none; cursor:pointer; }
@@ -31,15 +41,19 @@
 .tabela-estoque th,.tabela-estoque td { border:1px solid #D5DFEA; color:#334155; font-size:13px; }
 .tabela-estoque th { background:#DCE7F3; color:#17365D; }
 @media (max-width:650px) { .cards { grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); } .panel { padding:18px; } }
+@media (max-width:950px) { .painel-resumo-estoque { grid-template-columns:1fr; } }
 
 </style>
 {% endblock %}
 {% block conteudo %}
 <div class="container">
 <header class="header">
-                    <div>
+                    <div class="header-identidade">
+                        <img class="header-logo-kebos" src="{{ url_for('static', filename='kebos-logo.png') }}" alt="Logo Kebos">
+                        <div>
                         <h1>Visão geral</h1>
                         <p>Bem-vindo ao SGF Industrial</p>
+                        </div>
                     </div>
 
                     <strong>{{ session.get("nome", "") }}</strong>
@@ -233,7 +247,8 @@
 
 </section>
 </div> <!-- Fecha a área dos gráficos financeiros -->
-<section class="panel">
+<div class="painel-resumo-estoque">
+<section class="panel resumo-financeiro">
 
     <div class="titulo-secao"><h2>Resumo financeiro do mês</h2></div>
 
@@ -255,9 +270,9 @@
 
 </section>
 
-<section class="card">
+<section class="card controle-estoque">
 
-    <div style="display:flex; justify-content:space-between;
+    <div class="cabecalho-estoque" style="display:flex; justify-content:space-between;
                 align-items:center; gap:15px; flex-wrap:wrap;">
 
         <div>
@@ -289,7 +304,7 @@
 
     {% if produtos_estoque_baixo %}
 
-        <div style="background:#FFF8E8;
+        <div class="aviso-estoque" style="background:#FFF8E8;
                     border:1px solid #F0D9A0;
                     border-left:4px solid #E2A529;
                     padding:18px;
@@ -360,7 +375,7 @@
 
     {% else %}
 
-        <div style="display:flex; align-items:center; gap:15px;
+        <div class="aviso-estoque" style="display:flex; align-items:center; gap:15px;
                     background:#F0F8F2;
                     border:1px solid #D0E8D7;
                     border-left:4px solid #2E8B57;
@@ -389,5 +404,6 @@
     </a>
 
 </section>
+</div>
 </div>
 {% endblock %}

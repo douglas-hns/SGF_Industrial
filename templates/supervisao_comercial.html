@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}Supervisão comercial - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+    .supervisao { color:#263445; }
+    .supervisao-topo,.painel-setor { background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:20px; margin-bottom:18px; }
+    .supervisao-topo { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; background:#C5D5E8; border:0; }
+    .supervisao-topo h1 { margin:0 0 5px; color:#1E293B; font-size:22px; }
+    .supervisao-topo p { margin:0; color:#46566A; font-size:13px; }
+    .filtro-mes { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; font-weight:bold; }
+    .filtro-mes input,.filtro-mes button { padding:9px 12px; border:1px solid #B8CADD; border-radius:6px; }
+    .filtro-mes button { background:#17365D; color:#fff; border:0; font-weight:bold; cursor:pointer; }
+    .painel-setor h2 { color:#17365D; font-size:19px; margin:0 0 14px; }
+    .resumo-setor { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:14px; }
+    .metrica-supervisao { background:#F4F7FB; border:1px solid #DCE3EC; border-radius:8px; padding:14px; }
+    .metrica-supervisao span { display:block; color:#64748B; font-size:12px; }
+    .metrica-supervisao strong { display:block; color:#17365D; font-size:20px; margin-top:6px; }
+    .tabela-supervisao { width:100%; border-collapse:collapse; }
+    .tabela-supervisao th,.tabela-supervisao td { padding:10px 11px; border:1px solid #D5DFEA; text-align:left; font-size:13px; }
+    .tabela-supervisao th { background:#DCE7F3; color:#17365D; }
+    .tabela-supervisao tbody tr:nth-child(even) { background:#F4F7FB; }
+    .tabela-wrap { overflow-x:auto; margin-top:14px; }
+</style>
+{% endblock %}
+{% block conteudo %}
+<main class="supervisao">
+    <header class="supervisao-topo marca-dagua-kebos">
+        <div><h1>Desempenho comercial</h1><p>Vendas e locações por colaborador, em painéis separados.</p></div>
+        <form class="filtro-mes" method="get"><label for="mes-supervisao">Competência</label><input id="mes-supervisao" type="month" name="mes" value="{{ competencia }}"><button type="submit">Consultar</button></form>
+    </header>
+    <section class="painel-setor">
+        <h2>Vendas</h2>
+        <div class="resumo-setor"><div class="metrica-supervisao"><span>Total do setor</span><strong>{{ total_vendas|moeda_br }}</strong></div></div>
+        <div class="tabela-wrap"><table class="tabela-supervisao"><thead><tr><th>Vendedor</th><th>Vendas</th><th>Total vendido</th></tr></thead><tbody>
+        {% for item in vendas_por_pessoa %}<tr><td>{{ item['colaborador'] }}</td><td>{{ item['quantidade'] }}</td><td>{{ item['total']|moeda_br }}</td></tr>{% else %}<tr><td colspan="3">Nenhuma venda nesta competência.</td></tr>{% endfor %}
+        </tbody></table></div>
+        <div class="tabela-wrap"><table class="tabela-supervisao"><thead><tr><th>Data</th><th>Vendedor</th><th>Cliente</th><th>Itens vendidos</th><th>Valor</th></tr></thead><tbody>
+        {% for item in vendas_detalhadas %}<tr><td>{{ item['data_venda']|data_br }}</td><td>{{ item['colaborador'] }}</td><td>{{ item['cliente'] }}</td><td>{{ item['itens'] }}</td><td>{{ item['valor_total']|moeda_br }}</td></tr>{% else %}<tr><td colspan="5">Nenhuma venda nesta competência.</td></tr>{% endfor %}
+        </tbody></table></div>
+    </section>
+    <section class="painel-setor">
+        <h2>Locações</h2>
+        <div class="resumo-setor"><div class="metrica-supervisao"><span>Total do setor</span><strong>{{ total_locacoes|moeda_br }}</strong></div></div>
+        <div class="tabela-wrap"><table class="tabela-supervisao"><thead><tr><th>Responsável</th><th>Contratos</th><th>Total contratado</th></tr></thead><tbody>
+        {% for item in locacoes_por_pessoa %}<tr><td>{{ item['colaborador'] }}</td><td>{{ item['quantidade'] }}</td><td>{{ item['total']|moeda_br }}</td></tr>{% else %}<tr><td colspan="3">Nenhuma locação nesta competência.</td></tr>{% endfor %}
+        </tbody></table></div>
+        <div class="tabela-wrap"><table class="tabela-supervisao"><thead><tr><th>Retirada</th><th>Responsável</th><th>Cliente</th><th>Equipamento</th><th>Situação</th><th>Valor</th></tr></thead><tbody>
+        {% for item in locacoes_detalhadas %}<tr><td>{{ item['data_retirada']|data_br }}</td><td>{{ item['colaborador'] }}</td><td>{{ item['cliente'] }}</td><td>{{ item['equipamento'] }}</td><td>{{ item['situacao'] }}</td><td>{{ item['valor']|moeda_br }}</td></tr>{% else %}<tr><td colspan="6">Nenhuma locação nesta competência.</td></tr>{% endfor %}
+        </tbody></table></div>
+    </section>
+</main>
+{% endblock %}
