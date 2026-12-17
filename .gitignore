@@ -12,3 +12,6 @@ banco_antes_*.py
 *.sqlite-*
 *.sqlite3-*
 *.sqlite
+
+# Documentos enviados ao sistema (holerites e anexos)
+uploads/

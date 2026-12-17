@@ -132,7 +132,8 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                 </label>
             </div>
             {% endif %}
-            <div class="permissoes">
+            <div class="permissoes" id="lista_permissoes">
+                <label><input type="checkbox" id="selecionar_todos_modulos"> <strong>Todos</strong></label>
                 {% for chave, nome in modulos_acesso.items() %}
                 <label><input type="checkbox" name="modulos" value="{{ chave }}" {% if usuario_editar and chave in acessos_editar %}checked{% endif %}> {{ nome }}</label>
                 {% endfor %}
@@ -199,7 +200,7 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                             </div>
                         </td>
                         <td><div class="horario-resumo">{{ horarios_por_usuario[conta['id']] }}</div></td>
-                        <td><span class="badge-login {% if not conta['ativo'] %}badge-login-inativo{% endif %}">{% if conta['ativo'] %}Ativo{% else %}Inativo{% endif %}</span></td>
+                        <td><span class="badge-login {% if not conta['ativo'] or (conta['colaborador_id'] and conta['situacao_colaborador'] != 'Ativo') %}badge-login-inativo{% endif %}">{% if conta['ativo'] and (not conta['colaborador_id'] or conta['situacao_colaborador'] == 'Ativo') %}Ativo{% else %}Inativo{% endif %}</span></td>
                         <td>
                             <div class="acoes-conta">
                                 <a class="editar-colaborador" href="{{ url_for('rh_acessos', editar=conta['id']) }}">Editar acesso</a>
@@ -265,6 +266,31 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
 </div>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+    const listaPermissoes = document.getElementById("lista_permissoes");
+    const selecionarTodos = document.getElementById("selecionar_todos_modulos");
+    if (listaPermissoes && selecionarTodos) {
+        const caixasModulos = Array.from(
+            listaPermissoes.querySelectorAll('input[name="modulos"]')
+        );
+
+        function atualizarSelecaoTodos() {
+            selecionarTodos.checked = caixasModulos.length > 0
+                && caixasModulos.every(function (caixa) { return caixa.checked; });
+        }
+
+        selecionarTodos.addEventListener("change", function () {
+            caixasModulos.forEach(function (caixa) {
+                caixa.checked = selecionarTodos.checked;
+            });
+        });
+
+        caixasModulos.forEach(function (caixa) {
+            caixa.addEventListener("change", atualizarSelecaoTodos);
+        });
+
+        atualizarSelecaoTodos();
+    }
+
     const senha = document.getElementById("senha_login");
     const mostrarSenha = document.getElementById("mostrar_senha_login");
     if (senha && mostrarSenha) {

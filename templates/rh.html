@@ -32,6 +32,12 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
 .rh-opcao:hover { background:#F7FAFD; border-color:#B8CADD; }
 .rh-opcao h2 { margin:0 0 7px; color:#17365D; font-size:18px; }
 .rh-opcao p { margin:0; color:#64748B; font-size:13px; line-height:1.5; }
+.grupo-form { grid-column:1 / -1; border:1px solid #DCE3EC; border-radius:8px; padding:13px 15px; background:#FBFCFE; }
+.grupo-form summary { color:#17365D; font-size:15px; font-weight:700; cursor:pointer; }
+.grupo-form .form-grid { margin-top:14px; }
+.checks { display:flex; flex-wrap:wrap; gap:12px; }
+.checks label { display:flex; align-items:center; gap:6px; font-weight:normal; }
+.checks input { width:auto; }
 @media (max-width:650px) { .form-grid { grid-template-columns:1fr; } .campo-completo,.acoes { grid-column:auto; } .card { padding:18px; } }
 </style>
 {% endblock %}
@@ -57,6 +63,10 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
         <a class="rh-opcao" href="{{ url_for('recursos_humanos', secao='comissoes') }}">
             <h2>Comissões</h2>
             <p>Defina percentuais, confira valores e gere pagamentos de vendas e locações.</p>
+        </a>
+        <a class="rh-opcao" href="{{ url_for('recursos_humanos', secao='pagamentos') }}">
+            <h2>Pagamentos</h2>
+            <p>Acompanhe os pagamentos mensais, registre valores e consulte os holerites dos colaboradores.</p>
         </a>
     </div>
     {% endif %}
@@ -86,7 +96,7 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
             </div>
             <div class="campo">
                 <label for="valor_pagamento">Valor final informado pela contabilidade (R$)</label>
-                <input id="valor_pagamento" name="valor_pagamento" type="number" min="0.01" step="0.01" placeholder="0,00" required>
+                <input id="valor_pagamento" name="valor_pagamento" type="text" inputmode="decimal" data-moeda-br="1" placeholder="0,00" autocomplete="off" required>
             </div>
             <div class="campo">
                 <label for="vencimento_pagamento">Data de vencimento</label>
@@ -107,6 +117,142 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
 
     <div class="card">
         <div class="titulo-secao">
+            <h2>Anexar holerite em PDF</h2>
+            <p>Associe o documento recebido da contabilidade ao colaborador e à competência correspondente. Limite de 10 MB por arquivo.</p>
+        </div>
+        {% if colaboradores %}
+        <form method="POST" action="{{ url_for('rh_enviar_holerite') }}" enctype="multipart/form-data" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="campo">
+                <label for="colaborador_holerite">Colaborador</label>
+                <select id="colaborador_holerite" name="colaborador_id" required>
+                    <option value="">Selecione o colaborador</option>
+                    {% for colaborador in colaboradores %}
+                    <option value="{{ colaborador['id'] }}">{{ colaborador['nome'] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="campo">
+                <label for="competencia_holerite">Mês de referência</label>
+                <input id="competencia_holerite" name="competencia" type="month" value="{{ mes_pagamentos }}" required>
+            </div>
+            <div class="campo campo-completo">
+                <label for="arquivo_holerite">Arquivo do holerite (PDF)</label>
+                <input id="arquivo_holerite" name="holerite" type="file" accept="application/pdf,.pdf" required>
+            </div>
+            <div class="acoes">
+                <button type="submit">Anexar holerite</button>
+            </div>
+        </form>
+        {% else %}
+        <p>Cadastre um colaborador antes de anexar holerites.</p>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Acompanhamento mensal do RH</h2>
+            <p>Controle, por colaborador, o envio do ponto ao escritório, o recebimento do holerite e o registro do pagamento na competência {{ mes_pagamentos|mes_br }}.</p>
+        </div>
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Colaborador</th>
+                        <th>Ponto enviado</th>
+                        <th>Holerite recebido</th>
+                        <th>Pagamento registrado</th>
+                        <th>Situação do pagamento</th>
+                        <th>Ação</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in acompanhamento_rh_mensal %}
+                    <tr>
+                        <td>{{ item['colaborador_nome'] }}</td>
+                        <td>
+                            {% if item['enviado_escritorio_em'] %}
+                                <span class="badge">Enviado em {{ item['enviado_escritorio_em']|data_br }}</span>
+                            {% elif item['ponto_id'] %}
+                                <span class="badge badge-pendente">Pendente de envio</span>
+                            {% else %}
+                                <span class="badge badge-pendente">Ponto não registrado</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if item['holerite_id'] %}
+                                <a href="{{ url_for('rh_visualizar_holerite', holerite_id=item['holerite_id']) }}" target="_blank" rel="noopener">PDF recebido</a>
+                            {% else %}
+                                <span class="badge badge-pendente">Aguardando holerite</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if item['pagamento_id'] %}
+                                <span class="badge">Registrado</span>
+                            {% else %}
+                                <span class="badge badge-pendente">Não registrado</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ item['situacao_pagamento'] or '—' }}</td>
+                        <td>
+                            {% if item['ponto_id'] and not item['enviado_escritorio_em'] %}
+                            <form method="POST" action="{{ url_for('recursos_humanos', secao='pagamentos', mes_pagamentos=mes_pagamentos) }}" style="margin:0;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="acao" value="ponto_enviado">
+                                <input type="hidden" name="colaborador_id" value="{{ item['colaborador_id'] }}">
+                                <input type="hidden" name="competencia" value="{{ mes_pagamentos }}">
+                                <button type="submit">Marcar ponto enviado</button>
+                            </form>
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" style="text-align:center;">Nenhum colaborador encontrado para esta competência.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="titulo-secao">
+            <h2>Holerites anexados</h2>
+            <p>Documentos registrados na competência {{ mes_pagamentos|mes_br }}.</p>
+        </div>
+        <div class="tabela-container">
+            <table>
+                <thead><tr><th>Colaborador</th><th>Arquivo</th><th>Enviado em</th><th>Ação</th></tr></thead>
+                <tbody>
+                    {% for holerite in holerites_mes %}
+                    <tr>
+                        <td>{{ holerite['colaborador_nome'] }}</td>
+                        <td>{{ holerite['nome_arquivo'] }}</td>
+                        <td>{{ holerite['enviado_em']|data_br }}</td>
+                        <td style="white-space:nowrap;">
+            <div style="display:flex; flex-direction:row; flex-wrap:nowrap; align-items:center; gap:10px; white-space:nowrap;">
+                <a href="{{ url_for('rh_visualizar_holerite', holerite_id=holerite['id']) }}" target="_blank" rel="noopener" style="flex-shrink:0;">Visualizar PDF</a>
+                <form method="POST" action="{{ url_for('rh_enviar_holerite') }}" enctype="multipart/form-data" style="margin:0; padding:0; display:flex; flex-direction:row; flex-wrap:nowrap; align-items:center; gap:8px; white-space:nowrap;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="colaborador_id" value="{{ holerite['colaborador_id'] }}">
+                    <input type="hidden" name="competencia" value="{{ holerite['competencia'] }}">
+                    <input type="file" name="holerite" accept="application/pdf,.pdf" required style="width:190px; max-width:190px; font-size:12px;">
+                    <button type="submit" style="padding:7px 10px; font-size:12px; white-space:nowrap; flex-shrink:0;">Substituir PDF</button>
+                </form>
+            </div>
+        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" style="text-align:center;">Nenhum holerite anexado nesta competência.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="titulo-secao">
             <h2>Pagamentos registrados</h2>
             <p>Competência {{ mes_pagamentos|mes_br }}. Total registrado: {{ total_pagamentos_salariais|moeda_br }}. A baixa e a situação são controladas em Contas a Pagar.</p>
         </div>
@@ -123,7 +269,7 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
         <div class="tabela-container">
             <table>
                 <thead>
-                    <tr><th>Competência</th><th>Colaborador</th><th>Valor informado</th><th>Vencimento</th><th>Situação</th><th>Observações</th></tr>
+                    <tr><th>Competência</th><th>Colaborador</th><th>Valor informado</th><th>Data do cadastro</th><th>Vencimento</th><th>Situação</th><th>Observações</th><th>Ação</th></tr>
                 </thead>
                 <tbody>
                     {% for pagamento in pagamentos_salariais %}
@@ -131,12 +277,42 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                         <td>{{ pagamento['competencia']|mes_br }}</td>
                         <td>{{ pagamento['colaborador_nome'] }}</td>
                         <td>{{ pagamento['valor_conta']|moeda_br }}</td>
+                        <td>{{ pagamento['criado_em']|data_br if pagamento['criado_em'] else 'Não registrado' }}</td>
                         <td>{{ pagamento['vencimento_conta']|data_br }}</td>
                         <td>{{ pagamento['situacao_pagamento'] }}</td>
                         <td>{{ pagamento['observacoes'] or '—' }}</td>
+                        <td>
+                            {% if pagamento['situacao_pagamento'] == 'Pendente' and pagamento['colaborador_situacao'] == 'Ativo' and session.get('perfil') != 'Financeiro' %}
+                            <details>
+                                <summary style="cursor:pointer; color:#17365D; font-weight:600;">Editar</summary>
+                                <form method="POST" class="form-grid" style="min-width:230px; margin-top:10px;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <input type="hidden" name="acao" value="editar_pagamento_salarial">
+                                    <input type="hidden" name="pagamento_id" value="{{ pagamento['id'] }}">
+                                    <div class="campo">
+                                        <label>Valor (R$)</label>
+                                        <input type="text" name="valor_pagamento" value="{{ '%.2f'|format(pagamento['valor_conta'])|replace('.', ',') }}" inputmode="decimal" data-moeda-br="1" autocomplete="off" required>
+                                    </div>
+                                    <div class="campo">
+                                        <label>Vencimento</label>
+                                        <input type="date" name="data_vencimento" value="{{ pagamento['vencimento_conta'] }}" required>
+                                    </div>
+                                    <div class="campo campo-completo">
+                                        <label>Observações</label>
+                                        <textarea name="observacoes" maxlength="1000">{{ pagamento['observacoes'] or '' }}</textarea>
+                                    </div>
+                                    <div class="acoes">
+                                        <button type="submit" onclick="return confirm('Confirma a atualização deste pagamento no RH e no Financeiro?')">Salvar alterações</button>
+                                    </div>
+                                </form>
+                            </details>
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
                     </tr>
                     {% else %}
-                    <tr><td colspan="6" style="text-align:center;">Nenhum pagamento registrado nesta competência.</td></tr>
+                    <tr><td colspan="7" style="text-align:center;">Nenhum pagamento registrado nesta competência.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -192,7 +368,7 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
     <div class="card">
         <div class="titulo-secao">
             <h2>Cadastrar colaborador</h2>
-            <p>{% if session.get('perfil') == 'Proprietario' %}Se já criou um login ainda não vinculado, selecione-o para preencher o nome automaticamente. Esse vínculo é opcional.{% else %}Informe os dados básicos do colaborador.{% endif %}</p>
+            <p>Preencha a ficha do colaborador. Os documentos, contatos, endereço e dados contratuais podem ser atualizados depois.</p>
         </div>
         <form method="POST" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -208,52 +384,66 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                 </select>
             </div>
             {% endif %}
-            <div class="campo">
-                <label for="nome">Nome do colaborador</label>
-                <input id="nome" name="nome" type="text" required>
-            </div>
-            <div class="campo">
-                <label for="documento">CPF</label>
-                <input id="documento" name="documento" type="text">
-            </div>
-            <div class="campo">
-                <label for="cargo">Cargo</label>
-                <input id="cargo" name="cargo" type="text" required>
-            </div>
-            <div class="campo">
-                <label for="data_admissao">Data de admissão</label>
-                <input id="data_admissao" name="data_admissao" type="date">
-            </div>
-            <div class="campo">
-                <label for="telefone">Telefone</label>
-                <input id="telefone" name="telefone" type="tel">
-            </div>
-            <div class="campo">
-                <label for="tipo_contratacao">Tipo de contratação</label>
-                <select id="tipo_contratacao" name="tipo_contratacao" required>
-                    <option value="">Selecione</option>
-                    <option value="CLT">CLT</option>
-                    <option value="PJ">PJ</option>
-                </select>
-            </div>
-            <div class="campo">
-                <label for="remuneracao_mensal">Remuneração mensal (R$)</label>
-                <input id="remuneracao_mensal" name="remuneracao_mensal" type="number"
-                       min="0" step="0.01" placeholder="0,00" required>
-                <small>Para CLT, informe o salário bruto; para PJ, o valor mensal contratado.</small>
-            </div>
-            <div class="campo campo-checkbox">
-                <label for="comissionado">
-                    <input id="comissionado" name="comissionado" type="checkbox" value="1">
-                    Recebe comissão de vendas
-                </label>
-            </div>
-            <div class="campo campo-checkbox">
-                <label for="comissionado_locacao">
-                    <input id="comissionado_locacao" name="comissionado_locacao" type="checkbox" value="1">
-                    Recebe comissão de locações
-                </label>
-            </div>
+
+            <details class="grupo-form campo-completo" open>
+                <summary>Dados pessoais e documentos</summary>
+                <div class="form-grid">
+                    <div class="campo"><label for="nome">Nome completo *</label><input id="nome" name="nome" autocomplete="off" required></div>
+                    <div class="campo"><label for="nome_social">Nome social (opcional)</label><input id="nome_social" name="nome_social" autocomplete="off"></div>
+                    <div class="campo"><label for="documento">CPF *</label><input id="documento" name="documento" data-mascara="cpf" maxlength="14" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" required></div>
+                    <div class="campo"><label for="data_nascimento">Data de nascimento</label><input id="data_nascimento" name="data_nascimento" type="date"></div>
+                    <div class="campo"><label for="rg">RG</label><input id="rg" name="rg" autocomplete="off"></div>
+                    <div class="campo"><label for="orgao_emissor_rg">Órgão emissor</label><input id="orgao_emissor_rg" name="orgao_emissor_rg" placeholder="Ex.: SSP" autocomplete="off"></div>
+                    <div class="campo"><label for="uf_rg">UF do RG</label><select id="uf_rg" name="uf_rg"><option value="">Selecione</option>{% for sigla, estado in [('AC','Acre'),('AL','Alagoas'),('AP','Amapá'),('AM','Amazonas'),('BA','Bahia'),('CE','Ceará'),('DF','Distrito Federal'),('ES','Espírito Santo'),('GO','Goiás'),('MA','Maranhão'),('MT','Mato Grosso'),('MS','Mato Grosso do Sul'),('MG','Minas Gerais'),('PA','Pará'),('PB','Paraíba'),('PR','Paraná'),('PE','Pernambuco'),('PI','Piauí'),('RJ','Rio de Janeiro'),('RN','Rio Grande do Norte'),('RS','Rio Grande do Sul'),('RO','Rondônia'),('RR','Roraima'),('SC','Santa Catarina'),('SP','São Paulo'),('SE','Sergipe'),('TO','Tocantins')] %}<option value="{{ sigla }}">{{ sigla }} — {{ estado }}</option>{% endfor %}</select></div>
+                    <div class="campo"><label for="pis_pasep">PIS / PASEP / NIT</label><input id="pis_pasep" name="pis_pasep" inputmode="numeric" autocomplete="off"></div>
+                    <div class="campo"><label for="ctps_numero">CTPS — número</label><input id="ctps_numero" name="ctps_numero" autocomplete="off"></div>
+                    <div class="campo"><label for="ctps_serie">CTPS — série</label><input id="ctps_serie" name="ctps_serie" autocomplete="off"></div>
+                </div>
+            </details>
+
+            <details class="grupo-form campo-completo" open>
+                <summary>Contato e endereço</summary>
+                <div class="form-grid">
+                    <div class="campo"><label for="email_corporativo">E-mail corporativo</label><input id="email_corporativo" name="email_corporativo" type="email" autocomplete="off"></div>
+                    <div class="campo"><label for="email_pessoal">E-mail pessoal</label><input id="email_pessoal" name="email_pessoal" type="email" autocomplete="off"></div>
+                    <div class="campo"><label for="telefone">Telefone / WhatsApp</label><input id="telefone" name="telefone" type="tel" data-mascara="telefone" autocomplete="off" placeholder="(00) 00000-0000"></div>
+                    <div class="campo"><label for="contato_emergencia_nome">Contato de emergência</label><input id="contato_emergencia_nome" name="contato_emergencia_nome" autocomplete="off"></div>
+                    <div class="campo"><label for="contato_emergencia_telefone">Telefone de emergência</label><input id="contato_emergencia_telefone" name="contato_emergencia_telefone" type="tel" data-mascara="telefone" autocomplete="off" placeholder="(00) 00000-0000"></div>
+                    <div class="campo"><label for="cep_colaborador">CEP</label><input id="cep_colaborador" name="cep" data-mascara="cep" maxlength="9" inputmode="numeric" autocomplete="off" placeholder="00000-000"><small id="status-cep-colaborador" aria-live="polite"></small></div>
+                    <div class="campo"><label for="logradouro">Rua ou avenida</label><input id="logradouro" name="logradouro" autocomplete="off"></div>
+                    <div class="campo"><label for="numero_endereco">Número</label><input id="numero_endereco" name="numero_endereco" autocomplete="off"></div>
+                    <div class="campo"><label for="complemento">Complemento</label><input id="complemento" name="complemento" autocomplete="off"></div>
+                    <div class="campo"><label for="bairro">Bairro</label><input id="bairro" name="bairro" autocomplete="off"></div>
+                    <div class="campo"><label for="cidade">Cidade</label><input id="cidade" name="cidade" autocomplete="off"></div>
+                    <div class="campo"><label for="uf">UF</label><select id="uf" name="uf"><option value="">Selecione</option>{% for sigla, estado in [('AC','Acre'),('AL','Alagoas'),('AP','Amapá'),('AM','Amazonas'),('BA','Bahia'),('CE','Ceará'),('DF','Distrito Federal'),('ES','Espírito Santo'),('GO','Goiás'),('MA','Maranhão'),('MT','Mato Grosso'),('MS','Mato Grosso do Sul'),('MG','Minas Gerais'),('PA','Pará'),('PB','Paraíba'),('PR','Paraná'),('PE','Pernambuco'),('PI','Piauí'),('RJ','Rio de Janeiro'),('RN','Rio Grande do Norte'),('RS','Rio Grande do Sul'),('RO','Rondônia'),('RR','Roraima'),('SC','Santa Catarina'),('SP','São Paulo'),('SE','Sergipe'),('TO','Tocantins')] %}<option value="{{ sigla }}">{{ sigla }} — {{ estado }}</option>{% endfor %}</select></div>
+                </div>
+            </details>
+
+            <details class="grupo-form campo-completo" open>
+                <summary>Dados contratuais e de RH</summary>
+                <div class="form-grid">
+                    <div class="campo"><label for="matricula">Matrícula / código interno</label><input id="matricula" name="matricula" placeholder="Automática se deixar em branco" autocomplete="off"></div>
+                    <div class="campo"><label for="tipo_contratacao">Tipo de vínculo *</label><select id="tipo_contratacao" name="tipo_contratacao" required><option value="">Selecione</option><option value="CLT">CLT</option><option value="PJ">PJ</option><option value="Estagiário">Estagiário</option><option value="Temporário">Temporário</option><option value="Sócio">Sócio</option></select></div>
+                    <div class="campo"><label for="cargo">Cargo / função *</label><input id="cargo" name="cargo" required></div>
+                    <div class="campo"><label for="departamento">Departamento / setor</label><input id="departamento" name="departamento" placeholder="Ex.: Comercial, Logística, Administrativo"></div>
+                    <div class="campo"><label for="data_admissao">Data de admissão</label><input id="data_admissao" name="data_admissao" type="date"></div>
+                    <div class="campo"><label for="data_desligamento">Data de desligamento</label><input id="data_desligamento" name="data_desligamento" type="date"></div>
+                    <div class="campo"><label for="status_rh">Situação</label><select id="status_rh" name="status_rh"><option value="Ativo">Ativo</option><option value="Férias">Férias</option><option value="Afastado">Afastado</option><option value="Desligado">Desligado</option></select></div>
+                    <div class="campo"><label for="remuneracao_mensal">Salário / remuneração mensal (R$) *</label><input id="remuneracao_mensal" name="remuneracao_mensal" type="text" inputmode="decimal" data-moeda-br="1" placeholder="0,00" autocomplete="off" required><small>Valor cadastral; a folha e os descontos continuam sendo informados pela contabilidade.</small></div>
+                    <div class="campo"><label for="cnpj_pj">CNPJ da empresa do prestador (PJ)</label><input id="cnpj_pj" name="cnpj_pj" data-mascara="cpf-cnpj" maxlength="18" inputmode="numeric" placeholder="00.000.000/0000-00" autocomplete="off"></div>
+                    <div class="campo"><label>Comissões</label><div class="checks"><label><input id="comissionado" name="comissionado" type="checkbox" value="1"> Recebe comissão de vendas</label><label><input id="comissionado_locacao" name="comissionado_locacao" type="checkbox" value="1"> Recebe comissão de locações</label></div></div>
+                </div>
+            </details>
+
+            <details class="grupo-form campo-completo">
+                <summary>Dados para pagamento (opcionais)</summary>
+                <div class="form-grid">
+                    <div class="campo"><label for="banco">Banco</label><input id="banco" name="banco" autocomplete="off"></div>
+                    <div class="campo"><label for="agencia">Agência</label><input id="agencia" name="agencia" autocomplete="off"></div>
+                    <div class="campo"><label for="conta">Conta</label><input id="conta" name="conta" autocomplete="off"></div>
+                    <div class="campo"><label for="chave_pix">Chave PIX</label><input id="chave_pix" name="chave_pix" autocomplete="off"></div>
+                </div>
+            </details>
             <div class="acoes">
                 <button type="submit">Salvar colaborador</button>
             </div>
@@ -328,7 +518,7 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                 <tbody>
                     {% for colaborador in colaboradores %}
                     <tr>
-                        <td>{{ colaborador['nome'] }}</td>
+                        <td><strong>{{ colaborador['nome'] }}</strong>{% if colaborador['nome_social'] %}<br><small>Nome social: {{ colaborador['nome_social'] }}</small>{% endif %}<br><small>{{ colaborador['matricula'] or 'Sem matrícula' }}</small></td>
                         <td>{{ colaborador['documento'] or 'Não informado' }}</td>
                         <td>{{ colaborador['cargo'] }}</td>
                         <td>{{ colaborador['data_admissao']|data_br if colaborador['data_admissao'] else 'Não informada' }}</td>
@@ -336,6 +526,7 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                         <td>{{ colaborador['tipo_contratacao'] or 'Não informado' }}</td>
                         <td>{{ colaborador['remuneracao_mensal']|moeda_br if colaborador['remuneracao_mensal'] is not none else 'Não informada' }}</td>
                         <td>
+                            {% if colaborador['situacao'] == 'Ativo' %}
                             <form method="POST" style="min-width:250px;">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="acao" value="comissoes_colaborador">
@@ -352,18 +543,30 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
                                     <button type="submit" style="padding:6px 9px;font-size:11px;">Salvar</button>
                                 </div>
                             </form>
+                            {% else %}
+                            <span style="color:#718096;font-size:12px;">Somente consulta</span>
+                            {% endif %}
                         </td>
-                        <td><span class="badge">{{ colaborador['situacao'] }}</span></td>
+                        <td><span class="badge {% if colaborador['status_rh'] in ('Férias', 'Afastado') %}badge-pendente{% endif %}">{{ colaborador['status_rh'] or ('Ativo' if colaborador['situacao'] == 'Ativo' else 'Desligado') }}</span></td>
                         <td style="min-width:190px;">
                             <div style="display:flex;align-items:center;gap:7px;white-space:nowrap;">
-                            <a href="{{ url_for('editar_colaborador', id=colaborador['id']) }}" style="display:inline-block;padding:7px 10px;background:#E8F0F8;color:#17365D;border-radius:6px;font-weight:600;text-decoration:none;">Editar</a>
                             {% if colaborador['situacao'] == 'Ativo' %}
+                            <a href="{{ url_for('editar_colaborador', id=colaborador['id']) }}" style="display:inline-block;padding:7px 10px;background:#E8F0F8;color:#17365D;border-radius:6px;font-weight:600;text-decoration:none;">Editar</a>
                             <form method="POST" style="margin:0;" onsubmit="return confirm('Deseja inativar este colaborador? O histórico será preservado.');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="acao" value="situacao_colaborador">
                                 <input type="hidden" name="colaborador_id" value="{{ colaborador['id'] }}">
                                 <input type="hidden" name="situacao" value="Inativo">
                                 <button type="submit" style="padding:7px 10px;background:#FDECEC;color:#A61B1B;border:1px solid #F5C2C2;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">Inativar</button>
+                            </form>
+                            {% else %}
+                            <a href="{{ url_for('visualizar_colaborador', id=colaborador['id']) }}" style="display:inline-block;padding:7px 10px;background:#E8F0F8;color:#17365D;border:1px solid #C7D7E8;border-radius:6px;font-size:12px;font-weight:600;text-decoration:none;">Visualizar</a>
+                            <form method="POST" style="margin:0;" onsubmit="return confirm('Deseja reativar este colaborador?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="acao" value="situacao_colaborador">
+                                <input type="hidden" name="colaborador_id" value="{{ colaborador['id'] }}">
+                                <input type="hidden" name="situacao" value="Ativo">
+                                <button type="submit" style="padding:7px 10px;background:#E5F5EC;color:#176B3A;border:1px solid #B8E2C8;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">Ativar</button>
                             </form>
                             {% endif %}
                             </div>
@@ -403,11 +606,11 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
             </div>
             <div class="campo">
                 <label for="vale_transporte">Vale-transporte total (trem + ônibus) (R$)</label>
-                <input id="vale_transporte" name="vale_transporte" type="number" min="0" step="0.01" value="0" required>
+                <input id="vale_transporte" name="vale_transporte" type="text" inputmode="decimal" data-moeda-br="1" value="0,00" autocomplete="off" required>
             </div>
             <div class="campo">
                 <label for="vale_alimentacao">Vale-alimentação (R$)</label>
-                <input id="vale_alimentacao" name="vale_alimentacao" type="number" min="0" step="0.01" value="0" required>
+                <input id="vale_alimentacao" name="vale_alimentacao" type="text" inputmode="decimal" data-moeda-br="1" value="0,00" autocomplete="off" required>
             </div>
             <div class="campo campo-completo">
                 <label for="observacoes_beneficios">Observações</label>
@@ -726,23 +929,117 @@ tbody tr:nth-child(even) { background:#F4F7FB; }
 document.addEventListener("DOMContentLoaded", function () {
     const usuarioSistema = document.getElementById("usuario_sistema_id");
     const campoNome = document.getElementById("nome");
-    if (!usuarioSistema || !campoNome) return;
-
-    function atualizarNomeColaborador() {
-        const opcao = usuarioSistema.options[usuarioSistema.selectedIndex];
-        const nomeUsuario = opcao ? opcao.getAttribute("data-nome") : "";
-        if (nomeUsuario) {
-            campoNome.value = nomeUsuario;
-            campoNome.readOnly = true;
-        } else {
-            campoNome.value = "";
-            campoNome.readOnly = false;
+    if (usuarioSistema && campoNome) {
+        function atualizarNomeColaborador() {
+            const opcao = usuarioSistema.options[usuarioSistema.selectedIndex];
+            const nomeUsuario = opcao ? opcao.getAttribute("data-nome") : "";
+            if (nomeUsuario) {
+                campoNome.value = nomeUsuario;
+                campoNome.readOnly = true;
+            } else {
+                campoNome.value = "";
+                campoNome.readOnly = false;
+            }
         }
+
+        usuarioSistema.addEventListener("change", atualizarNomeColaborador);
+        atualizarNomeColaborador();
     }
 
-    usuarioSistema.addEventListener("change", atualizarNomeColaborador);
-    atualizarNomeColaborador();
+    const cep = document.getElementById("cep_colaborador");
+    const statusCep = document.getElementById("status-cep-colaborador");
+    if (!cep || !statusCep) return;
+    let temporizadorCep;
+    let ultimoCep = "";
+    cep.addEventListener("input", () => {
+        window.clearTimeout(temporizadorCep);
+        const numeros = cep.value.replace(/\D/g, "");
+        if (numeros.length < 8) {
+            ultimoCep = "";
+            statusCep.textContent = "";
+            return;
+        }
+        if (numeros === ultimoCep) return;
+        temporizadorCep = window.setTimeout(async () => {
+            ultimoCep = numeros;
+            statusCep.textContent = "Buscando endereço pelo CEP...";
+            try {
+                const resposta = await fetch(`{{ url_for('consultar_cep_cliente') }}?cep=${encodeURIComponent(numeros)}`, { cache: "no-store" });
+                const dados = await resposta.json();
+                if (!resposta.ok) throw new Error(dados.erro || "Não foi possível localizar o CEP.");
+                document.getElementById("logradouro").value = dados.logradouro || "";
+                document.getElementById("bairro").value = dados.bairro || "";
+                document.getElementById("cidade").value = dados.cidade || "";
+                document.getElementById("uf").value = dados.uf || "";
+                statusCep.textContent = "Endereço localizado. Confira e ajuste se necessário.";
+                statusCep.style.color = "#237747";
+            } catch (erro) {
+                statusCep.textContent = erro.message || "Não foi possível consultar o CEP. Você ainda pode preencher o endereço manualmente.";
+                statusCep.style.color = "#B42318";
+            }
+        }, 350);
+    });
 });
 </script>
 {% endif %}
+<script>
+// Máscara monetária em tempo real: digitação da direita para a esquerda,
+// mantendo sempre duas casas decimais (ex.: 2500 -> 25,00).
+document.addEventListener("DOMContentLoaded", function () {
+    function somenteDigitos(valor) {
+        return String(valor || "").replace(/\D/g, "");
+    }
+
+    function formatarCentavos(digitos) {
+        digitos = somenteDigitos(digitos).replace(/^0+(?=\d)/, "");
+        if (!digitos) digitos = "0";
+        digitos = digitos.padStart(3, "0");
+        const centavos = digitos.slice(-2);
+        let inteiro = digitos.slice(0, -2).replace(/^0+(?=\d)/, "") || "0";
+        inteiro = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+        return inteiro + "," + centavos;
+    }
+
+    document.querySelectorAll("input[data-moeda-br='1']").forEach(function (campo) {
+        // Converte valores já preenchidos (inclusive os vindos do servidor)
+        // para centavos sem perder a parte decimal.
+        const inicial = String(campo.value || "").trim();
+        let digitosIniciais;
+        if (inicial.includes(",")) {
+            const partes = inicial.replace(/\./g, "").split(",");
+            digitosIniciais = (partes[0].replace(/\D/g, "") || "0") +
+                (partes[1] || "00").replace(/\D/g, "").padEnd(2, "0").slice(0, 2);
+        } else if (inicial) {
+            digitosIniciais = (inicial.replace(/\D/g, "") || "0") + "00";
+        } else {
+            digitosIniciais = "0";
+        }
+        campo.value = formatarCentavos(digitosIniciais);
+
+        campo.addEventListener("focus", function () {
+            if (!campo.value) campo.value = "0,00";
+        });
+
+        campo.addEventListener("input", function () {
+            const digitos = somenteDigitos(campo.value);
+            campo.value = formatarCentavos(digitos);
+            // Mantém o cursor no final, comportamento natural de campos financeiros.
+            campo.setSelectionRange(campo.value.length, campo.value.length);
+        });
+
+        campo.addEventListener("paste", function () {
+            window.setTimeout(function () {
+                const texto = String(campo.value || "").trim();
+                if (texto.includes(",")) {
+                    const partes = texto.replace(/\./g, "").split(",");
+                    campo.value = formatarCentavos((partes[0].replace(/\D/g, "") || "0") +
+                        (partes[1] || "00").replace(/\D/g, "").padEnd(2, "0").slice(0, 2));
+                } else {
+                    campo.value = formatarCentavos((texto.replace(/\D/g, "") || "0") + "00");
+                }
+            }, 0);
+        });
+    });
+});
+</script>
 {% endblock %}

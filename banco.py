@@ -50,6 +50,27 @@ def criar_tabelas():
             "ALTER TABLE clientes ADD COLUMN cliente_locacoes INTEGER NOT NULL DEFAULT 1"
         )
 
+    # Dados adicionais do cadastro comercial e fiscal do cliente.
+    novas_colunas_clientes = {
+        "nome_fantasia": "TEXT",
+        "inscricao_estadual": "TEXT",
+        "inscricao_municipal": "TEXT",
+        "contato_responsavel": "TEXT",
+        "email_fiscal": "TEXT",
+        "cep": "TEXT",
+        "logradouro": "TEXT",
+        "numero_endereco": "TEXT",
+        "complemento": "TEXT",
+        "bairro": "TEXT",
+        "cidade": "TEXT",
+        "uf": "TEXT",
+    }
+    for nome_coluna, tipo_coluna in novas_colunas_clientes.items():
+        if nome_coluna not in colunas_clientes:
+            cursor.execute(
+                f"ALTER TABLE clientes ADD COLUMN {nome_coluna} {tipo_coluna}"
+            )
+
       # Tabela de produtos
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS produtos (
@@ -227,6 +248,26 @@ def criar_tabelas():
         )
     """)
     
+    # Data e hora reais de cadastro das contas a pagar.
+    # Registros antigos permanecem NULL quando não há data confiável.
+    colunas_contas_pagar = {
+        coluna["name"] for coluna in cursor.execute("PRAGMA table_info(contas_pagar)").fetchall()
+    }
+    if "criado_em" not in colunas_contas_pagar:
+        cursor.execute("ALTER TABLE contas_pagar ADD COLUMN criado_em TEXT")
+
+    cursor.execute("""
+        CREATE TRIGGER IF NOT EXISTS trg_contas_pagar_criado_em
+        AFTER INSERT ON contas_pagar
+        FOR EACH ROW
+        WHEN NEW.criado_em IS NULL
+        BEGIN
+            UPDATE contas_pagar
+            SET criado_em = datetime('now', 'localtime')
+            WHERE id = NEW.id;
+        END
+    """)
+
     # Tabela de usuarios do SGF Industrial
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS usuarios (
@@ -376,6 +417,53 @@ def criar_tabelas():
             ADD COLUMN remuneracao_mensal REAL
         """)
 
+    colunas_adicionais_colaboradores = {
+        "nome_social": "TEXT",
+        "rg": "TEXT",
+        "orgao_emissor_rg": "TEXT",
+        "uf_rg": "TEXT",
+        "data_nascimento": "TEXT",
+        "pis_pasep": "TEXT",
+        "ctps_numero": "TEXT",
+        "ctps_serie": "TEXT",
+        "email_corporativo": "TEXT",
+        "email_pessoal": "TEXT",
+        "contato_emergencia_nome": "TEXT",
+        "contato_emergencia_telefone": "TEXT",
+        "cep": "TEXT",
+        "logradouro": "TEXT",
+        "numero_endereco": "TEXT",
+        "complemento": "TEXT",
+        "bairro": "TEXT",
+        "cidade": "TEXT",
+        "uf": "TEXT",
+        "matricula": "TEXT",
+        "departamento": "TEXT",
+        "data_desligamento": "TEXT",
+        "status_rh": "TEXT NOT NULL DEFAULT 'Ativo'",
+        "banco": "TEXT",
+        "agencia": "TEXT",
+        "conta": "TEXT",
+        "chave_pix": "TEXT",
+        "cnpj_pj": "TEXT",
+    }
+    for nome_coluna, tipo_coluna in colunas_adicionais_colaboradores.items():
+        if nome_coluna not in colunas_colaboradores:
+            cursor.execute(
+                f"ALTER TABLE colaboradores ADD COLUMN {nome_coluna} {tipo_coluna}"
+            )
+    cursor.execute("""
+        UPDATE colaboradores
+        SET status_rh = 'Desligado'
+        WHERE situacao = 'Inativo' AND status_rh = 'Ativo'
+    """)
+
+    cursor.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_colaboradores_matricula_unica
+        ON colaboradores (empresa_id, matricula)
+        WHERE matricula IS NOT NULL AND matricula != ''
+    """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rh_configuracoes (
             empresa_id INTEGER PRIMARY KEY,
@@ -424,6 +512,16 @@ def criar_tabelas():
         )
     """)
 
+    colunas_rh_ponto = [
+        coluna["name"]
+        for coluna in cursor.execute("PRAGMA table_info(rh_ponto)").fetchall()
+    ]
+    if "enviado_escritorio_em" not in colunas_rh_ponto:
+        cursor.execute("""
+            ALTER TABLE rh_ponto
+            ADD COLUMN enviado_escritorio_em TEXT
+        """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rh_beneficios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -471,6 +569,22 @@ def criar_tabelas():
             FOREIGN KEY (empresa_id) REFERENCES empresas(id),
             FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id),
             FOREIGN KEY (conta_pagar_id) REFERENCES contas_pagar(id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rh_holerites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa_id INTEGER NOT NULL,
+            colaborador_id INTEGER NOT NULL,
+            competencia TEXT NOT NULL,
+            nome_arquivo TEXT NOT NULL,
+            caminho_arquivo TEXT NOT NULL,
+            tamanho_bytes INTEGER NOT NULL DEFAULT 0,
+            enviado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (empresa_id, colaborador_id, competencia),
+            FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+            FOREIGN KEY (colaborador_id) REFERENCES colaboradores(id)
         )
     """)
 

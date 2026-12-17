@@ -141,6 +141,11 @@
     column-gap: 16px;
     row-gap: 12px;
 }
+    .filtro-clientes { display:flex; align-items:end; gap:9px; flex-wrap:wrap; margin:0 0 16px; }
+    .filtro-clientes label { display:block; margin-bottom:5px; }
+    .filtro-clientes input { width:min(100%,420px); min-width:240px; margin:0; }
+    .filtro-clientes button,.limpar-filtro-clientes { display:inline-block; padding:9px 14px; border:0; border-radius:6px; background:#17365D; color:#fff; font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; white-space:nowrap; }
+    .limpar-filtro-clientes { background:#E8EEF5; color:#17365D; }
     .setores-cliente { display:flex; gap:16px; flex-wrap:wrap; padding:10px 12px; background:#F4F7FB; border:1px solid #DCE3EC; border-radius:7px; }
     .setores-cliente label { display:flex; align-items:center; gap:7px; }
     .setores-cliente input { width:auto; margin:0; }
@@ -155,10 +160,13 @@
     .campo-cliente input {
         margin: 0;
     }
+    .campo-cliente select { display:block; width:100%; margin:0; padding:9px 12px; border:1px solid #B8CADD; border-radius:6px; background:#FFFFFF; color:#263445; font-size:13px; }
+    .campo-cliente select:focus { outline:none; border-color:#2864A5; box-shadow:0 0 0 3px rgba(40,100,165,0.10); }
 
     .campo-inteiro {
         grid-column: 1 / -1;
     }
+    .subsecao-formulario { grid-column:1 / -1; margin:6px 0 0; padding:10px 13px; border-radius:6px; background:#E8EEF5; color:#1E3A5F; font-size:14px; }
 
     .descricao-clientes {
         color: #718096;
@@ -269,35 +277,101 @@
 </div>
 
 
-<form method="POST">
+<form method="POST" autocomplete="off">
     <div class="form-clientes">
         <div class="campo-cliente">
-            <label for="cliente-nome">Nome do cliente</label>
-            <input id="cliente-nome" name="nome" required>
+            <label for="cliente-nome">Razão social ou nome completo</label>
+            <input id="cliente-nome" name="cadastro_cliente_a7" autocomplete="off" required>
         </div>
 
         <div class="campo-cliente">
-            <label for="cliente-documento">CPF/CNPJ</label>
+            <label for="cliente-fantasia">Nome fantasia</label>
+            <input id="cliente-fantasia" name="cadastro_cliente_f6" autocomplete="off">
+        </div>
+
+        <div class="campo-cliente">
+            <label for="cliente-documento">CNPJ ou CPF</label>
             <div style="display:flex;gap:8px;align-items:center;">
-                <input id="cliente-documento" name="documento" maxlength="18" inputmode="numeric" style="margin:0;">
+                <input id="cliente-documento" name="cadastro_cliente_b4" maxlength="18" inputmode="numeric" autocomplete="off" data-mascara="cpf-cnpj" placeholder="000.000.000-00 ou 00.000.000/0000-00" style="margin:0;">
                 <button type="button" id="consultar-cnpj" style="white-space:nowrap;">Consultar CNPJ</button>
             </div>
             <small id="status-cnpj" aria-live="polite" style="color:#64748B;min-height:16px;"></small>
         </div>
 
         <div class="campo-cliente">
-            <label for="cliente-telefone">Telefone</label>
-            <input id="cliente-telefone" name="telefone">
+            <label for="cliente-ie">Inscrição estadual</label>
+            <input id="cliente-ie" name="cadastro_cliente_g2" autocomplete="off">
+        </div>
+
+        <div class="campo-cliente">
+            <label for="cliente-im">Inscrição municipal</label>
+            <input id="cliente-im" name="cadastro_cliente_h8" autocomplete="off">
+        </div>
+
+        <div class="campo-cliente">
+            <label for="cliente-contato">Pessoa de contato</label>
+            <input id="cliente-contato" name="cadastro_cliente_i4" autocomplete="off">
+        </div>
+
+        <div class="campo-cliente">
+            <label for="cliente-telefone">Telefone do cliente</label>
+            <input id="cliente-telefone" name="cadastro_cliente_c9" type="tel" autocomplete="off" data-mascara="telefone" placeholder="(00) 00000-0000">
         </div>
 
         <div class="campo-cliente">
             <label for="cliente-email">E-mail</label>
-            <input id="cliente-email" name="email" type="email">
+            <input id="cliente-email" name="cadastro_cliente_d2" type="email" autocomplete="off">
         </div>
 
-        <div class="campo-cliente campo-inteiro">
-            <label for="cliente-endereco">Endereço</label>
-            <input id="cliente-endereco" name="endereco">
+        <div class="campo-cliente">
+            <label for="cliente-email-fiscal">E-mail financeiro/fiscal</label>
+            <input id="cliente-email-fiscal" name="cadastro_cliente_q6" type="email" autocomplete="off">
+        </div>
+
+        <div class="subsecao-formulario">Endereço de cobrança ou faturamento</div>
+        <small class="campo-cliente campo-inteiro" style="color:#718096;">Ao informar o CEP, o SGF busca o endereço, o bairro, a cidade e o estado. Você pode corrigir os campos depois.</small>
+
+        <div class="campo-cliente">
+            <label for="cliente-cep">CEP</label>
+            <input id="cliente-cep" name="cadastro_cliente_j1" autocomplete="off" data-mascara="cep" maxlength="9" inputmode="numeric" placeholder="00000-000">
+            <small id="status-cep" aria-live="polite" style="color:#64748B;min-height:16px;"></small>
+        </div>
+        <div class="campo-cliente">
+            <label for="cliente-logradouro">Rua ou avenida</label>
+            <input id="cliente-logradouro" name="cadastro_cliente_k7" autocomplete="off">
+        </div>
+        <div class="campo-cliente">
+            <label for="cliente-numero">Número</label>
+            <input id="cliente-numero" name="cadastro_cliente_l3" autocomplete="off">
+        </div>
+        <div class="campo-cliente">
+            <label for="cliente-complemento">Complemento</label>
+            <input id="cliente-complemento" name="cadastro_cliente_m9" autocomplete="off">
+        </div>
+        <div class="campo-cliente">
+            <label for="cliente-bairro">Bairro</label>
+            <select id="cliente-bairro" name="cadastro_cliente_n5" autocomplete="off">
+                <option value="">Informe o CEP para localizar</option>
+                <option value="__outro__">Outro bairro...</option>
+            </select>
+            <input id="cliente-bairro-outro" name="cadastro_cliente_n5_outro" autocomplete="off" placeholder="Digite o bairro" hidden style="display:none;">
+        </div>
+        <div class="campo-cliente">
+            <label for="cliente-cidade">Cidade</label>
+            <select id="cliente-cidade" name="cadastro_cliente_o2" autocomplete="off">
+                <option value="">Informe o CEP para localizar</option>
+                <option value="__outra__">Outra cidade...</option>
+            </select>
+            <input id="cliente-cidade-outra" name="cadastro_cliente_o2_outra" autocomplete="off" placeholder="Digite a cidade" hidden style="display:none;">
+        </div>
+        <div class="campo-cliente">
+            <label for="cliente-uf">UF</label>
+            <select id="cliente-uf" name="cadastro_cliente_p8" autocomplete="off">
+                <option value="">Selecione o estado</option>
+                {% for sigla, estado in [('AC','Acre'),('AL','Alagoas'),('AP','Amapá'),('AM','Amazonas'),('BA','Bahia'),('CE','Ceará'),('DF','Distrito Federal'),('ES','Espírito Santo'),('GO','Goiás'),('MA','Maranhão'),('MT','Mato Grosso'),('MS','Mato Grosso do Sul'),('MG','Minas Gerais'),('PA','Pará'),('PB','Paraíba'),('PR','Paraná'),('PE','Pernambuco'),('PI','Piauí'),('RJ','Rio de Janeiro'),('RN','Rio Grande do Norte'),('RS','Rio Grande do Sul'),('RO','Rondônia'),('RR','Roraima'),('SC','Santa Catarina'),('SP','São Paulo'),('SE','Sergipe'),('TO','Tocantins')] %}
+                <option value="{{ sigla }}">{{ estado }}</option>
+                {% endfor %}
+            </select>
         </div>
         <div class="campo-cliente campo-inteiro">
             <label>Atuação do cliente</label>
@@ -328,9 +402,81 @@
     const nome = document.getElementById("cliente-nome");
     const telefone = document.getElementById("cliente-telefone");
     const email = document.getElementById("cliente-email");
-    const endereco = document.getElementById("cliente-endereco");
+    const emailFiscal = document.getElementById("cliente-email-fiscal");
+    const nomeFantasia = document.getElementById("cliente-fantasia");
+    const inscricaoEstadual = document.getElementById("cliente-ie");
+    const cep = document.getElementById("cliente-cep");
+    const logradouro = document.getElementById("cliente-logradouro");
+    const numero = document.getElementById("cliente-numero");
+    const complemento = document.getElementById("cliente-complemento");
+    const bairro = document.getElementById("cliente-bairro");
+    const cidade = document.getElementById("cliente-cidade");
+    const bairroOutro = document.getElementById("cliente-bairro-outro");
+    const cidadeOutra = document.getElementById("cliente-cidade-outra");
+    const uf = document.getElementById("cliente-uf");
     const botao = document.getElementById("consultar-cnpj");
     const status = document.getElementById("status-cnpj");
+    const statusCep = document.getElementById("status-cep");
+    let temporizadorCep;
+    let ultimoCepConsultado = "";
+
+    function preencherOpcao(select, valor, rotuloOutra) {
+        const textoInicial = select === cidade ? "Selecione a cidade" : "Selecione o bairro";
+        select.replaceChildren(new Option(textoInicial, ""));
+        if (valor) select.add(new Option(valor, valor));
+        select.add(new Option(rotuloOutra, select === cidade ? "__outra__" : "__outro__"));
+        select.value = valor || "";
+    }
+
+    function alternarCampoManual(select, campoManual) {
+        const outraOpcao = select === cidade ? "__outra__" : "__outro__";
+        campoManual.hidden = select.value !== outraOpcao;
+        campoManual.style.display = campoManual.hidden ? "none" : "block";
+        if (campoManual.hidden) campoManual.value = "";
+    }
+    cidade.addEventListener("change", () => alternarCampoManual(cidade, cidadeOutra));
+    bairro.addEventListener("change", () => alternarCampoManual(bairro, bairroOutro));
+
+    async function consultarCepAutomaticamente() {
+        const numerosCep = cep.value.replace(/\D/g, "");
+        if (numerosCep.length !== 8 || numerosCep === ultimoCepConsultado) return;
+        ultimoCepConsultado = numerosCep;
+        statusCep.textContent = "Buscando endereço pelo CEP...";
+        statusCep.style.color = "#64748B";
+        try {
+            const resposta = await fetch(`{{ url_for('consultar_cep_cliente') }}?cep=${encodeURIComponent(numerosCep)}`, { cache: "no-store" });
+            const dados = await resposta.json();
+            if (!resposta.ok) throw new Error(dados.erro || "Não foi possível localizar o CEP.");
+            logradouro.value = dados.logradouro || logradouro.value;
+            preencherOpcao(bairro, dados.bairro, "Outro bairro...");
+            preencherOpcao(cidade, dados.cidade, "Outra cidade...");
+            alternarCampoManual(bairro, bairroOutro);
+            alternarCampoManual(cidade, cidadeOutra);
+            uf.value = dados.uf || uf.value;
+            statusCep.textContent = "Endereço localizado. Confira e ajuste se necessário.";
+            statusCep.style.color = "#237747";
+        } catch (erro) {
+            statusCep.textContent = erro.message || "Falha na consulta. Você ainda pode preencher o endereço manualmente.";
+            statusCep.style.color = "#B42318";
+        }
+    }
+
+    cep.addEventListener("input", () => {
+        window.clearTimeout(temporizadorCep);
+        const numerosCep = cep.value.replace(/\D/g, "");
+        if (numerosCep.length < 8) {
+            ultimoCepConsultado = "";
+            statusCep.textContent = "";
+            preencherOpcao(bairro, "", "Outro bairro...");
+            preencherOpcao(cidade, "", "Outra cidade...");
+            alternarCampoManual(bairro, bairroOutro);
+            alternarCampoManual(cidade, cidadeOutra);
+            uf.value = "";
+            logradouro.value = "";
+            return;
+        }
+        temporizadorCep = window.setTimeout(consultarCepAutomaticamente, 350);
+    });
 
     botao.addEventListener("click", async () => {
         const cnpj = documento.value.replace(/\D/g, "");
@@ -347,20 +493,25 @@
             const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
             if (!resposta.ok) throw new Error("CNPJ não localizado ou serviço indisponível.");
             const dados = await resposta.json();
-            nome.value = dados.razao_social || dados.nome_fantasia || nome.value;
+            nome.value = dados.razao_social || nome.value;
+            nomeFantasia.value = dados.nome_fantasia || nomeFantasia.value;
+            const inscricoes = Array.isArray(dados.inscricoes_estaduais) ? dados.inscricoes_estaduais : [];
+            const inscricaoAtiva = inscricoes.find(item => item.ativo && item.inscricao_estadual);
+            inscricaoEstadual.value = inscricaoAtiva?.inscricao_estadual || inscricaoEstadual.value;
             telefone.value = dados.ddd_telefone_1 || dados.ddd_telefone_2 || telefone.value;
+            telefone.dispatchEvent(new Event("input", { bubbles: true }));
             email.value = dados.email || email.value;
-            const partes = [
-                dados.descricao_tipo_de_logradouro,
-                dados.logradouro,
-                dados.numero,
-                dados.complemento,
-                dados.bairro,
-                dados.municipio,
-                dados.uf,
-                dados.cep ? `CEP ${dados.cep}` : ""
-            ].filter(Boolean);
-            endereco.value = partes.join(", ");
+            emailFiscal.value = dados.email || emailFiscal.value;
+            cep.value = dados.cep || cep.value;
+            cep.dispatchEvent(new Event("input", { bubbles: true }));
+            logradouro.value = [dados.descricao_tipo_de_logradouro, dados.logradouro].filter(Boolean).join(" ") || logradouro.value;
+            numero.value = dados.numero || numero.value;
+            complemento.value = dados.complemento || complemento.value;
+            preencherOpcao(bairro, dados.bairro || bairro.value, "Outro bairro...");
+            preencherOpcao(cidade, dados.municipio || cidade.value, "Outra cidade...");
+            alternarCampoManual(bairro, bairroOutro);
+            alternarCampoManual(cidade, cidadeOutra);
+            uf.value = dados.uf || uf.value;
             status.textContent = "Dados encontrados. Confira e complete antes de salvar.";
             status.style.color = "#237747";
         } catch (erro) {
@@ -525,6 +676,15 @@
     </p>
 </div>
 
+
+<form method="get" class="filtro-clientes">
+    <div>
+        <label for="busca-clientes">Buscar por nome ou CPF/CNPJ</label>
+        <input id="busca-clientes" name="busca" value="{{ busca_cliente }}" placeholder="Digite o nome ou documento do cliente">
+    </div>
+    <button type="submit">Buscar</button>
+    <a class="limpar-filtro-clientes" href="{{ url_for('clientes') }}">Limpar</a>
+</form>
 
 <div class="tabela-clientes-container">
     <table class="tabela-clientes">

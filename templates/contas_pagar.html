@@ -339,10 +339,11 @@ tbody tr:hover {
                     <table>
                         <thead>
                             <tr>
+                                <th>Fornecedor/beneficiário</th>
                                 <th>Descrição</th>
                                 <th>Categoria</th>
-                                <th>Fornecedor/beneficiário</th>
                                 <th>Valor</th>
+                                <th>Data do cadastro</th>
                                 <th>Vencimento</th>
                                 <th>Situação</th>
                                 <th>Ação</th>
@@ -352,10 +353,11 @@ tbody tr:hover {
                         <tbody>
                             {% for registro in registros %}
                             <tr>
+                                <td>{{ registro['fornecedor'] or '-' }}</td>
                                 <td>{{ registro['descricao'] }}</td>
                                 <td>{{ registro['categoria'] or '-' }}</td>
-                                <td>{{ registro['fornecedor'] or '-' }}</td>
                                 <td>{{ registro['valor']|moeda_br }}</td>
+                                <td>{{ registro['criado_em']|data_br if registro['criado_em'] else 'Não registrado' }}</td>
                                 <td>{{ registro['data_vencimento']|data_br }}</td>
 
                                 <td>

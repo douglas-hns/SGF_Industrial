@@ -20,6 +20,9 @@ input,select { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-ra
 .checks { display:flex; flex-wrap:wrap; gap:18px; }
 .checks label { display:flex; align-items:center; gap:7px; }
 .checks input { width:auto; }
+.grupo-form { grid-column:1 / -1; border:1px solid #DCE3EC; border-radius:8px; padding:13px 15px; background:#FBFCFE; }
+.grupo-form summary { color:#17365D; font-size:15px; font-weight:700; cursor:pointer; }
+.grupo-form .form-grid { margin-top:14px; }
 .acoes { display:flex; align-items:center; gap:10px; margin-top:20px; padding-top:18px; border-top:1px solid #DCE3EC; }
 .salvar { background:#17365D; color:#FFFFFF; border:0; border-radius:6px; padding:10px 16px; font-size:13px; font-weight:600; cursor:pointer; }
 .salvar:hover { background:#245184; }
@@ -40,59 +43,71 @@ input,select { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-ra
     <div class="card">
         <div class="titulo-secao">
             <h2>{{ colaborador['nome'] }}</h2>
-            <p>Altere as informações necessárias e salve as mudanças.</p>
+            <p>Atualize os dados pessoais, de contato, endereço, vínculo e pagamento do colaborador.</p>
         </div>
 
         <form method="POST">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="form-grid">
-                <div class="campo">
-                    <label for="nome">Nome do colaborador *</label>
-                    <input id="nome" name="nome" value="{{ colaborador['nome'] }}" required>
-                </div>
-                <div class="campo">
-                    <label for="documento">CPF</label>
-                    <input id="documento" name="documento" value="{{ colaborador['documento'] or '' }}">
-                </div>
-                <div class="campo">
-                    <label for="cargo">Cargo *</label>
-                    <input id="cargo" name="cargo" value="{{ colaborador['cargo'] }}" required>
-                </div>
-                <div class="campo">
-                    <label for="data_admissao">Data de admissão</label>
-                    <input id="data_admissao" name="data_admissao" type="date" value="{{ colaborador['data_admissao'] or '' }}">
-                </div>
-                <div class="campo">
-                    <label for="telefone">Telefone</label>
-                    <input id="telefone" name="telefone" type="tel" value="{{ colaborador['telefone'] or '' }}">
-                </div>
-                <div class="campo">
-                    <label for="tipo_contratacao">Tipo de contratação *</label>
-                    <select id="tipo_contratacao" name="tipo_contratacao" required>
-                        <option value="CLT" {% if colaborador['tipo_contratacao'] == 'CLT' %}selected{% endif %}>CLT</option>
-                        <option value="PJ" {% if colaborador['tipo_contratacao'] == 'PJ' %}selected{% endif %}>PJ</option>
-                    </select>
-                </div>
-                <div class="campo">
-                    <label for="remuneracao_mensal">Remuneração mensal (R$) *</label>
-                    <input id="remuneracao_mensal" name="remuneracao_mensal" type="number" min="0" step="0.01"
-                           value="{{ '%.2f'|format(colaborador['remuneracao_mensal']) if colaborador['remuneracao_mensal'] is not none else '' }}" required>
-                    <small class="ajuda">CLT: salário bruto. PJ: valor mensal contratado.</small>
-                </div>
-                <div class="campo">
-                    <label for="situacao">Situação</label>
-                    <select id="situacao" name="situacao" required>
-                        <option value="Ativo" {% if colaborador['situacao'] == 'Ativo' %}selected{% endif %}>Ativo</option>
-                        <option value="Inativo" {% if colaborador['situacao'] != 'Ativo' %}selected{% endif %}>Inativo</option>
-                    </select>
-                </div>
-                <div class="campo campo-completo">
-                    <label>Comissões</label>
-                    <div class="checks">
-                        <label><input type="checkbox" name="comissionado" value="1" {% if colaborador['comissionado'] %}checked{% endif %}>Recebe comissão de vendas</label>
-                        <label><input type="checkbox" name="comissionado_locacao" value="1" {% if colaborador['comissionado_locacao'] %}checked{% endif %}>Recebe comissão de locações</label>
+                <details class="grupo-form campo-completo" open>
+                    <summary>Dados pessoais e documentos</summary>
+                    <div class="form-grid">
+                        <div class="campo"><label for="nome">Nome completo *</label><input id="nome" name="nome" value="{{ colaborador['nome'] }}" autocomplete="off" required></div>
+                        <div class="campo"><label for="nome_social">Nome social (opcional)</label><input id="nome_social" name="nome_social" value="{{ colaborador['nome_social'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="documento">CPF *</label><input id="documento" name="documento" data-mascara="cpf" maxlength="14" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" value="{{ colaborador['documento'] or '' }}" required></div>
+                        <div class="campo"><label for="data_nascimento">Data de nascimento</label><input id="data_nascimento" name="data_nascimento" type="date" value="{{ colaborador['data_nascimento'] or '' }}"></div>
+                        <div class="campo"><label for="rg">RG</label><input id="rg" name="rg" value="{{ colaborador['rg'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="orgao_emissor_rg">Órgão emissor</label><input id="orgao_emissor_rg" name="orgao_emissor_rg" value="{{ colaborador['orgao_emissor_rg'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="uf_rg">UF do RG</label><select id="uf_rg" name="uf_rg"><option value="">Selecione</option>{% for sigla, estado in [('AC','Acre'),('AL','Alagoas'),('AP','Amapá'),('AM','Amazonas'),('BA','Bahia'),('CE','Ceará'),('DF','Distrito Federal'),('ES','Espírito Santo'),('GO','Goiás'),('MA','Maranhão'),('MT','Mato Grosso'),('MS','Mato Grosso do Sul'),('MG','Minas Gerais'),('PA','Pará'),('PB','Paraíba'),('PR','Paraná'),('PE','Pernambuco'),('PI','Piauí'),('RJ','Rio de Janeiro'),('RN','Rio Grande do Norte'),('RS','Rio Grande do Sul'),('RO','Rondônia'),('RR','Roraima'),('SC','Santa Catarina'),('SP','São Paulo'),('SE','Sergipe'),('TO','Tocantins')] %}<option value="{{ sigla }}" {% if colaborador['uf_rg'] == sigla %}selected{% endif %}>{{ sigla }} — {{ estado }}</option>{% endfor %}</select></div>
+                        <div class="campo"><label for="pis_pasep">PIS / PASEP / NIT</label><input id="pis_pasep" name="pis_pasep" value="{{ colaborador['pis_pasep'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="ctps_numero">CTPS — número</label><input id="ctps_numero" name="ctps_numero" value="{{ colaborador['ctps_numero'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="ctps_serie">CTPS — série</label><input id="ctps_serie" name="ctps_serie" value="{{ colaborador['ctps_serie'] or '' }}" autocomplete="off"></div>
                     </div>
-                </div>
+                </details>
+
+                <details class="grupo-form campo-completo" open>
+                    <summary>Contato e endereço</summary>
+                    <div class="form-grid">
+                        <div class="campo"><label for="email_corporativo">E-mail corporativo</label><input id="email_corporativo" name="email_corporativo" type="email" value="{{ colaborador['email_corporativo'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="email_pessoal">E-mail pessoal</label><input id="email_pessoal" name="email_pessoal" type="email" value="{{ colaborador['email_pessoal'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="telefone">Telefone / WhatsApp</label><input id="telefone" name="telefone" type="tel" data-mascara="telefone" placeholder="(00) 00000-0000" value="{{ colaborador['telefone'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="contato_emergencia_nome">Contato de emergência</label><input id="contato_emergencia_nome" name="contato_emergencia_nome" value="{{ colaborador['contato_emergencia_nome'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="contato_emergencia_telefone">Telefone de emergência</label><input id="contato_emergencia_telefone" name="contato_emergencia_telefone" type="tel" data-mascara="telefone" placeholder="(00) 00000-0000" value="{{ colaborador['contato_emergencia_telefone'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="cep_colaborador">CEP</label><input id="cep_colaborador" name="cep" data-mascara="cep" maxlength="9" inputmode="numeric" autocomplete="off" placeholder="00000-000" value="{{ colaborador['cep'] or '' }}"><small id="status-cep-colaborador" aria-live="polite"></small></div>
+                        <div class="campo"><label for="logradouro">Rua ou avenida</label><input id="logradouro" name="logradouro" value="{{ colaborador['logradouro'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="numero_endereco">Número</label><input id="numero_endereco" name="numero_endereco" value="{{ colaborador['numero_endereco'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="complemento">Complemento</label><input id="complemento" name="complemento" value="{{ colaborador['complemento'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="bairro">Bairro</label><input id="bairro" name="bairro" value="{{ colaborador['bairro'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="cidade">Cidade</label><input id="cidade" name="cidade" value="{{ colaborador['cidade'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="uf">UF</label><select id="uf" name="uf"><option value="">Selecione</option>{% for sigla, estado in [('AC','Acre'),('AL','Alagoas'),('AP','Amapá'),('AM','Amazonas'),('BA','Bahia'),('CE','Ceará'),('DF','Distrito Federal'),('ES','Espírito Santo'),('GO','Goiás'),('MA','Maranhão'),('MT','Mato Grosso'),('MS','Mato Grosso do Sul'),('MG','Minas Gerais'),('PA','Pará'),('PB','Paraíba'),('PR','Paraná'),('PE','Pernambuco'),('PI','Piauí'),('RJ','Rio de Janeiro'),('RN','Rio Grande do Norte'),('RS','Rio Grande do Sul'),('RO','Rondônia'),('RR','Roraima'),('SC','Santa Catarina'),('SP','São Paulo'),('SE','Sergipe'),('TO','Tocantins')] %}<option value="{{ sigla }}" {% if colaborador['uf'] == sigla %}selected{% endif %}>{{ sigla }} — {{ estado }}</option>{% endfor %}</select></div>
+                    </div>
+                </details>
+
+                <details class="grupo-form campo-completo" open>
+                    <summary>Dados contratuais e de RH</summary>
+                    <div class="form-grid">
+                        <div class="campo"><label for="matricula">Matrícula / código interno</label><input id="matricula" name="matricula" value="{{ colaborador['matricula'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="tipo_contratacao">Tipo de vínculo *</label><select id="tipo_contratacao" name="tipo_contratacao" required><option value="">Selecione</option><option value="CLT" {% if colaborador['tipo_contratacao'] == 'CLT' %}selected{% endif %}>CLT</option><option value="PJ" {% if colaborador['tipo_contratacao'] == 'PJ' %}selected{% endif %}>PJ</option><option value="Estagiário" {% if colaborador['tipo_contratacao'] == 'Estagiário' %}selected{% endif %}>Estagiário</option><option value="Temporário" {% if colaborador['tipo_contratacao'] == 'Temporário' %}selected{% endif %}>Temporário</option><option value="Sócio" {% if colaborador['tipo_contratacao'] == 'Sócio' %}selected{% endif %}>Sócio</option></select></div>
+                        <div class="campo"><label for="cargo">Cargo / função *</label><input id="cargo" name="cargo" value="{{ colaborador['cargo'] }}" required></div>
+                        <div class="campo"><label for="departamento">Departamento / setor</label><input id="departamento" name="departamento" value="{{ colaborador['departamento'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="data_admissao">Data de admissão</label><input id="data_admissao" name="data_admissao" type="date" value="{{ colaborador['data_admissao'] or '' }}"></div>
+                        <div class="campo"><label for="data_desligamento">Data de desligamento</label><input id="data_desligamento" name="data_desligamento" type="date" value="{{ colaborador['data_desligamento'] or '' }}"></div>
+                        <div class="campo"><label for="status_rh">Situação</label><select id="status_rh" name="status_rh" required><option value="Ativo" {% if (colaborador['status_rh'] or colaborador['situacao']) == 'Ativo' %}selected{% endif %}>Ativo</option><option value="Férias" {% if colaborador['status_rh'] == 'Férias' %}selected{% endif %}>Férias</option><option value="Afastado" {% if colaborador['status_rh'] == 'Afastado' %}selected{% endif %}>Afastado</option><option value="Desligado" {% if colaborador['status_rh'] == 'Desligado' or colaborador['situacao'] == 'Inativo' %}selected{% endif %}>Desligado</option></select></div>
+                        <div class="campo"><label for="remuneracao_mensal">Salário / remuneração mensal (R$) *</label><input id="remuneracao_mensal" name="remuneracao_mensal" type="number" min="0" step="0.01" value="{{ '%.2f'|format(colaborador['remuneracao_mensal']) if colaborador['remuneracao_mensal'] is not none else '' }}" required><small class="ajuda">Valor cadastral; a folha é informada pela contabilidade.</small></div>
+                        <div class="campo"><label for="cnpj_pj">CNPJ da empresa do prestador (PJ)</label><input id="cnpj_pj" name="cnpj_pj" data-mascara="cpf-cnpj" maxlength="18" inputmode="numeric" placeholder="00.000.000/0000-00" value="{{ colaborador['cnpj_pj'] or '' }}" autocomplete="off"></div>
+                        <div class="campo campo-completo"><label>Comissões</label><div class="checks"><label><input type="checkbox" name="comissionado" value="1" {% if colaborador['comissionado'] %}checked{% endif %}>Recebe comissão de vendas</label><label><input type="checkbox" name="comissionado_locacao" value="1" {% if colaborador['comissionado_locacao'] %}checked{% endif %}>Recebe comissão de locações</label></div></div>
+                    </div>
+                </details>
+
+                <details class="grupo-form campo-completo">
+                    <summary>Dados para pagamento (opcionais)</summary>
+                    <div class="form-grid">
+                        <div class="campo"><label for="banco">Banco</label><input id="banco" name="banco" value="{{ colaborador['banco'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="agencia">Agência</label><input id="agencia" name="agencia" value="{{ colaborador['agencia'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="conta">Conta</label><input id="conta" name="conta" value="{{ colaborador['conta'] or '' }}" autocomplete="off"></div>
+                        <div class="campo"><label for="chave_pix">Chave PIX</label><input id="chave_pix" name="chave_pix" value="{{ colaborador['chave_pix'] or '' }}" autocomplete="off"></div>
+                    </div>
+                </details>
             </div>
             <div class="acoes">
                 <button class="salvar" type="submit">Salvar alterações</button>
@@ -101,4 +116,40 @@ input,select { width:100%; padding:9px 12px; border:1px solid #B8CADD; border-ra
         </form>
     </div>
 </div>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const cep = document.getElementById("cep_colaborador");
+    const status = document.getElementById("status-cep-colaborador");
+    let temporizador;
+    let consultado = "";
+    cep.addEventListener("input", () => {
+        window.clearTimeout(temporizador);
+        const numeros = cep.value.replace(/\D/g, "");
+        if (numeros.length < 8) {
+            consultado = "";
+            status.textContent = "";
+            return;
+        }
+        if (numeros === consultado) return;
+        temporizador = window.setTimeout(async () => {
+            consultado = numeros;
+            status.textContent = "Buscando endereço pelo CEP...";
+            try {
+                const resposta = await fetch(`{{ url_for('consultar_cep_cliente') }}?cep=${encodeURIComponent(numeros)}`, { cache: "no-store" });
+                const dados = await resposta.json();
+                if (!resposta.ok) throw new Error(dados.erro || "Não foi possível localizar o CEP.");
+                document.getElementById("logradouro").value = dados.logradouro || "";
+                document.getElementById("bairro").value = dados.bairro || "";
+                document.getElementById("cidade").value = dados.cidade || "";
+                document.getElementById("uf").value = dados.uf || "";
+                status.textContent = "Endereço localizado. Confira e ajuste se necessário.";
+                status.style.color = "#237747";
+            } catch (erro) {
+                status.textContent = erro.message || "Não foi possível consultar o CEP. Preencha o endereço manualmente.";
+                status.style.color = "#B42318";
+            }
+        }, 350);
+    });
+});
+</script>
 {% endblock %}

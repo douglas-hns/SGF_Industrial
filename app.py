@@ -4,6 +4,24 @@ from pathlib import Path
 from banco import conectar, criar_tabelas
 from excel_exportacao import construir_planilha_excel
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import re
+
+
+def converter_valor_monetario_br(valor_texto):
+    """Converte valores monetários brasileiros para Decimal com duas casas."""
+    texto = str(valor_texto if valor_texto is not None else "").strip()
+    if not texto:
+        raise InvalidOperation("Valor monetário vazio")
+    texto = texto.replace("R$", "").replace(" ", "")
+    if not re.fullmatch(r"(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?|\d+\.\d{1,2}", texto):
+        raise InvalidOperation("Formato monetário inválido")
+    if "," in texto:
+        texto = texto.replace(".", "").replace(",", ".")
+    valor = Decimal(texto).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if not valor.is_finite():
+        raise InvalidOperation("Valor monetário inválido")
+    return valor
 try:
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
     try:
@@ -446,6 +464,42 @@ def exportar_excel():
 # CADASTRO E LISTAGEM DE CLIENTES
 # ==========================================
 
+@app.route("/clientes/consultar-cep")
+def consultar_cep_cliente():
+    import json
+    import re
+    from urllib.error import HTTPError, URLError
+    from urllib.request import Request, urlopen
+
+    cep = re.sub(r"\D", "", request.args.get("cep", ""))
+    if not re.fullmatch(r"\d{8}", cep):
+        return jsonify(erro="Informe um CEP válido com 8 números."), 400
+
+    requisicao = Request(
+        f"https://viacep.com.br/ws/{cep}/json/",
+        headers={"Accept": "application/json", "User-Agent": "SGF-Industrial/1.0"},
+    )
+    try:
+        with urlopen(requisicao, timeout=8) as resposta:
+            dados = json.loads(resposta.read().decode("utf-8"))
+    except HTTPError:
+        return jsonify(erro="O serviço de CEP respondeu com erro. Tente novamente."), 502
+    except (URLError, TimeoutError, OSError):
+        return jsonify(erro="Não foi possível consultar o CEP agora. Verifique a conexão e tente novamente."), 503
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return jsonify(erro="O serviço de CEP retornou uma resposta inválida."), 502
+
+    if dados.get("erro"):
+        return jsonify(erro="CEP não localizado. Confira os números ou preencha o endereço manualmente."), 404
+
+    return jsonify({
+        "cep": dados.get("cep", ""),
+        "logradouro": dados.get("logradouro", ""),
+        "bairro": dados.get("bairro", ""),
+        "cidade": dados.get("localidade", ""),
+        "uf": dados.get("uf", ""),
+    })
+
 @app.route("/clientes", methods=["GET", "POST"])
 def clientes():
     empresa_id = session["empresa_id"]
@@ -453,11 +507,32 @@ def clientes():
 
     if request.method == "POST":
 
-        nome = request.form["nome"]
-        documento = request.form["documento"]
-        telefone = request.form["telefone"]
-        email = request.form["email"]
-        endereco = request.form["endereco"]
+        nome = request.form.get("cadastro_cliente_a7", "").strip()
+        documento = request.form.get("cadastro_cliente_b4", "").strip()
+        telefone = request.form.get("cadastro_cliente_c9", "").strip()
+        email = request.form.get("cadastro_cliente_d2", "").strip()
+        nome_fantasia = request.form.get("cadastro_cliente_f6", "").strip()
+        inscricao_estadual = request.form.get("cadastro_cliente_g2", "").strip()
+        inscricao_municipal = request.form.get("cadastro_cliente_h8", "").strip()
+        contato_responsavel = request.form.get("cadastro_cliente_i4", "").strip()
+        email_fiscal = request.form.get("cadastro_cliente_q6", "").strip()
+        cep = request.form.get("cadastro_cliente_j1", "").strip()
+        logradouro = request.form.get("cadastro_cliente_k7", "").strip()
+        numero_endereco = request.form.get("cadastro_cliente_l3", "").strip()
+        complemento = request.form.get("cadastro_cliente_m9", "").strip()
+        bairro = request.form.get("cadastro_cliente_n5", "").strip()
+        if bairro == "__outro__":
+            bairro = request.form.get("cadastro_cliente_n5_outro", "").strip()
+        cidade = request.form.get("cadastro_cliente_o2", "").strip()
+        if cidade == "__outra__":
+            cidade = request.form.get("cadastro_cliente_o2_outra", "").strip()
+        uf = request.form.get("cadastro_cliente_p8", "").strip().upper()
+        endereco = ", ".join(parte for parte in (
+            logradouro, numero_endereco, complemento, bairro, cidade, uf,
+            f"CEP {cep}" if cep else ""
+        ) if parte) or request.form.get("cadastro_cliente_e6", "").strip()
+        if not nome:
+            return "Informe a razão social ou o nome completo do cliente.", 400
         pode_vendas = "vendas" in setores
         pode_locacoes = "locacoes" in setores
         cliente_vendas = pode_vendas and (
@@ -474,11 +549,15 @@ def clientes():
         conexao.execute("""
             INSERT INTO clientes
             (empresa_id, nome, documento, telefone, email, endereco,
-             cliente_vendas, cliente_locacoes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             cliente_vendas, cliente_locacoes, nome_fantasia,
+             inscricao_estadual, inscricao_municipal, contato_responsavel, email_fiscal,
+             cep, logradouro, numero_endereco, complemento, bairro, cidade, uf)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             empresa_id, nome, documento, telefone, email, endereco,
-            int(bool(cliente_vendas)), int(bool(cliente_locacoes))
+            int(bool(cliente_vendas)), int(bool(cliente_locacoes)), nome_fantasia,
+            inscricao_estadual, inscricao_municipal, contato_responsavel, email_fiscal,
+            cep, logradouro, numero_endereco, complemento, bairro, cidade, uf
         ))
 
         conexao.commit()
@@ -489,11 +568,17 @@ def clientes():
     conexao = conectar()
 
     filtro_setores = filtro_clientes_por_setor(setores)
+    busca_cliente = request.args.get("busca", "").strip()[:100]
+    filtros_clientes = [filtro_setores]
+    parametros_clientes = [empresa_id]
+    if busca_cliente:
+        filtros_clientes.append("(nome LIKE ? OR documento LIKE ?)")
+        parametros_clientes.extend((f"%{busca_cliente}%", f"%{busca_cliente}%"))
     lista_clientes = conexao.execute(f"""
         SELECT * FROM clientes
-        WHERE empresa_id = ? AND {filtro_setores}
+        WHERE empresa_id = ? AND {' AND '.join(filtros_clientes)}
         ORDER BY nome
-    """, (empresa_id,)).fetchall()
+    """, tuple(parametros_clientes)).fetchall()
 
     conexao.close()
 
@@ -501,6 +586,7 @@ def clientes():
         "clientes.html", lista_clientes=lista_clientes,
         pode_vendas="vendas" in setores,
         pode_locacoes="locacoes" in setores,
+        busca_cliente=busca_cliente,
     )
 
 
@@ -539,19 +625,43 @@ def editar_cliente(id):
 
     if request.method == "POST":
 
-        nome = request.form["nome"]
-        documento = request.form["documento"]
-        telefone = request.form["telefone"]
-        email = request.form["email"]
-        endereco = request.form["endereco"]
+        nome = request.form.get("edicao_cliente_a3", "").strip()
+        documento = request.form.get("edicao_cliente_b8", "").strip()
+        telefone = request.form.get("edicao_cliente_c1", "").strip()
+        email = request.form.get("edicao_cliente_d6", "").strip()
+        nome_fantasia = request.form.get("edicao_cliente_f2", "").strip()
+        inscricao_estadual = request.form.get("edicao_cliente_g7", "").strip()
+        inscricao_municipal = request.form.get("edicao_cliente_h3", "").strip()
+        contato_responsavel = request.form.get("edicao_cliente_i9", "").strip()
+        email_fiscal = request.form.get("edicao_cliente_q2", "").strip()
+        cep = request.form.get("edicao_cliente_j4", "").strip()
+        logradouro = request.form.get("edicao_cliente_k1", "").strip()
+        numero_endereco = request.form.get("edicao_cliente_l6", "").strip()
+        complemento = request.form.get("edicao_cliente_m2", "").strip()
+        bairro = request.form.get("edicao_cliente_n8", "").strip()
+        if bairro == "__outro__":
+            bairro = request.form.get("edicao_cliente_n8_outro", "").strip()
+        cidade = request.form.get("edicao_cliente_o5", "").strip()
+        if cidade == "__outra__":
+            cidade = request.form.get("edicao_cliente_o5_outra", "").strip()
+        uf = request.form.get("edicao_cliente_p3", "").strip().upper()
+        endereco_informado = ", ".join(parte for parte in (
+            logradouro, numero_endereco, complemento, bairro, cidade, uf,
+            f"CEP {cep}" if cep else ""
+        ) if parte)
+        if not nome:
+            conexao.close()
+            return "Informe a razão social ou o nome completo do cliente.", 400
 
         atual = conexao.execute(f"""
-            SELECT cliente_vendas, cliente_locacoes FROM clientes
+            SELECT cliente_vendas, cliente_locacoes, endereco FROM clientes
             WHERE id = ? AND empresa_id = ? AND {filtro_setores}
         """, (id, empresa_id)).fetchone()
         if atual is None:
             conexao.close()
             return "Cliente não encontrado.", 404
+
+        endereco = endereco_informado or atual["endereco"] or ""
 
         if "vendas" in setores and "locacoes" in setores:
             cliente_vendas = request.form.get("cliente_vendas") == "1"
@@ -575,11 +685,26 @@ def editar_cliente(id):
                 email = ?,
                 endereco = ?,
                 cliente_vendas = ?,
-                cliente_locacoes = ?
+                cliente_locacoes = ?,
+                nome_fantasia = ?,
+                inscricao_estadual = ?,
+                inscricao_municipal = ?,
+                contato_responsavel = ?,
+                email_fiscal = ?,
+                cep = ?,
+                logradouro = ?,
+                numero_endereco = ?,
+                complemento = ?,
+                bairro = ?,
+                cidade = ?,
+                uf = ?
             WHERE id = ? AND empresa_id = ?
         """, (
             nome, documento, telefone, email, endereco,
-            int(cliente_vendas), int(cliente_locacoes), id, empresa_id
+            int(cliente_vendas), int(cliente_locacoes), nome_fantasia,
+            inscricao_estadual, inscricao_municipal, contato_responsavel, email_fiscal,
+            cep, logradouro, numero_endereco, complemento, bairro, cidade, uf,
+            id, empresa_id
         ))
 
         conexao.commit()
@@ -752,21 +877,52 @@ def propostas():
         SELECT id, nome, preco_venda FROM produtos
         WHERE empresa_id = ? ORDER BY nome
     """, (empresa_id,)).fetchall()
-    filtro_vendedor = "" if ver_todas_propostas else " AND p.vendedor_id = ?"
-    parametros_propostas = (empresa_id,) if ver_todas_propostas else (empresa_id, session.get("colaborador_id"))
+    situacoes_proposta = (
+        "Aguardando análise financeira", "Revisão necessária",
+        "Aguardando envio ao cliente", "Enviada ao cliente",
+        "Aceita pelo cliente", "Recusada pelo cliente", "Expirada",
+    )
+    situacoes_financeiras = ("Aguardando análise", "Aprovada", "Reprovada")
+    busca_proposta = request.args.get("busca", "").strip()[:100]
+    situacao_proposta = request.args.get("situacao", "").strip()
+    situacao_financeira = request.args.get("financeiro", "").strip()
+
+    filtros_sql = ["p.empresa_id = ?"]
+    parametros_propostas = [empresa_id]
+    if not ver_todas_propostas:
+        filtros_sql.append("p.vendedor_id = ?")
+        parametros_propostas.append(session.get("colaborador_id"))
+    if busca_proposta:
+        filtros_sql.append("(c.nome LIKE ? OR p.numero LIKE ?)")
+        parametros_propostas.extend((f"%{busca_proposta}%", f"%{busca_proposta}%"))
+    if situacao_proposta in situacoes_proposta:
+        filtros_sql.append("p.situacao = ?")
+        parametros_propostas.append(situacao_proposta)
+    else:
+        situacao_proposta = ""
+    if situacao_financeira in situacoes_financeiras:
+        filtros_sql.append("p.situacao_financeira = ?")
+        parametros_propostas.append(situacao_financeira)
+    else:
+        situacao_financeira = ""
+
     lista = conexao.execute("""
         SELECT p.id, p.numero, p.criada_em, p.validade, p.situacao,
                p.valor_total, p.situacao_financeira, c.nome AS cliente
         FROM propostas p
         JOIN clientes c ON c.id = p.cliente_id AND c.empresa_id = p.empresa_id
-        WHERE p.empresa_id = ?
-    """ + filtro_vendedor + """
+        WHERE """ + " AND ".join(filtros_sql) + """
         ORDER BY p.id DESC
-    """, parametros_propostas).fetchall()
+    """, tuple(parametros_propostas)).fetchall()
     conexao.close()
     return render_template(
         "propostas.html", clientes=clientes, produtos=produtos,
         propostas=lista, csrf_token=session["csrf_propostas"],
+        busca_proposta=busca_proposta,
+        situacao_proposta=situacao_proposta,
+        situacao_financeira=situacao_financeira,
+        situacoes_proposta=situacoes_proposta,
+        situacoes_financeiras=situacoes_financeiras,
         pode_criar_proposta=(session.get("perfil") != "Financeiro"
                              and "vendas" in session.get("modulos", [])),
     )
@@ -1829,6 +1985,110 @@ def movimentacoes_estoque():
 # ==========================================
 
 
+@app.route("/rh/holerite/enviar", methods=["POST"])
+def rh_enviar_holerite():
+    from hmac import compare_digest
+    from uuid import uuid4
+
+    empresa_id = session["empresa_id"]
+    token = request.form.get("csrf_token", "")
+    token_esperado = session.get("csrf_rh", "")
+    if not token or not token_esperado or not compare_digest(token, token_esperado):
+        return "Solicitação não autorizada.", 403
+
+    try:
+        colaborador_id = int(request.form.get("colaborador_id", ""))
+        competencia = request.form.get("competencia", "").strip()
+        datetime.strptime(competencia, "%Y-%m")
+    except (TypeError, ValueError):
+        return "Confira o colaborador e a competência informados.", 400
+
+    arquivo = request.files.get("holerite")
+    if not arquivo or not arquivo.filename:
+        return "Selecione um arquivo PDF para anexar.", 400
+
+    conteudo = arquivo.read(10 * 1024 * 1024 + 1)
+    if len(conteudo) > 10 * 1024 * 1024:
+        return "O PDF deve ter no máximo 10 MB.", 413
+    if not conteudo.startswith(b"%PDF-"):
+        return "O arquivo selecionado não parece ser um PDF válido.", 400
+
+    conexao = conectar()
+    colaborador = conexao.execute("""
+        SELECT id FROM colaboradores
+        WHERE id = ? AND empresa_id = ?
+    """, (colaborador_id, empresa_id)).fetchone()
+    if colaborador is None:
+        conexao.close()
+        return "Colaborador não encontrado.", 404
+
+    nome_original = Path(arquivo.filename).name[:180]
+    nome_armazenado = f"{uuid4().hex}.pdf"
+    pasta_upload = Path(__file__).resolve().parent / "uploads" / "rh_holerites" / str(empresa_id)
+    pasta_upload.mkdir(parents=True, exist_ok=True)
+    destino = pasta_upload / nome_armazenado
+
+    registro_anterior = conexao.execute("""
+        SELECT caminho_arquivo FROM rh_holerites
+        WHERE empresa_id = ? AND colaborador_id = ? AND competencia = ?
+    """, (empresa_id, colaborador_id, competencia)).fetchone()
+
+    try:
+        destino.write_bytes(conteudo)
+        conexao.execute("""
+            INSERT INTO rh_holerites (
+                empresa_id, colaborador_id, competencia, nome_arquivo,
+                caminho_arquivo, tamanho_bytes
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(empresa_id, colaborador_id, competencia) DO UPDATE SET
+                nome_arquivo = excluded.nome_arquivo,
+                caminho_arquivo = excluded.caminho_arquivo,
+                tamanho_bytes = excluded.tamanho_bytes,
+                enviado_em = CURRENT_TIMESTAMP
+        """, (
+            empresa_id, colaborador_id, competencia, nome_original,
+            str(destino), len(conteudo)
+        ))
+        conexao.commit()
+    except Exception:
+        conexao.rollback()
+        destino.unlink(missing_ok=True)
+        conexao.close()
+        raise
+    conexao.close()
+
+    if registro_anterior and registro_anterior["caminho_arquivo"]:
+        antigo = Path(registro_anterior["caminho_arquivo"])
+        if antigo != destino:
+            antigo.unlink(missing_ok=True)
+
+    return redirect(url_for("recursos_humanos", secao="pagamentos", mes_pagamentos=competencia))
+
+
+@app.route("/rh/holerite/<int:holerite_id>")
+def rh_visualizar_holerite(holerite_id):
+    empresa_id = session["empresa_id"]
+    conexao = conectar()
+    holerite = conexao.execute("""
+        SELECT caminho_arquivo, nome_arquivo FROM rh_holerites
+        WHERE id = ? AND empresa_id = ?
+    """, (holerite_id, empresa_id)).fetchone()
+    conexao.close()
+    if holerite is None:
+        return "Holerite não encontrado.", 404
+
+    caminho = Path(holerite["caminho_arquivo"]).resolve()
+    pasta_permitida = (Path(__file__).resolve().parent / "uploads" / "rh_holerites" / str(empresa_id)).resolve()
+    if pasta_permitida not in caminho.parents or not caminho.is_file():
+        return "Arquivo do holerite não encontrado.", 404
+
+    return send_file(
+        caminho, mimetype="application/pdf", as_attachment=False,
+        download_name=holerite["nome_arquivo"],
+        conditional=True
+    )
+
+
 @app.route("/rh", methods=["GET", "POST"])
 def recursos_humanos():
     from datetime import datetime
@@ -1926,18 +2186,49 @@ def recursos_humanos():
 
         if acao == "colaborador":
             from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+            import re
 
             nome = request.form.get("nome", "").strip()
             usuario_id_texto = request.form.get("usuario_id", "").strip()
             documento = request.form.get("documento", "").strip()
+            cpf_numeros = re.sub(r"\D", "", documento)
             cargo = request.form.get("cargo", "").strip()
             data_admissao = request.form.get("data_admissao", "").strip()
             telefone = request.form.get("telefone", "").strip()
-            tipo_contratacao = request.form.get("tipo_contratacao", "").strip().upper()
+            tipo_contratacao = request.form.get("tipo_contratacao", "").strip()
+            tipo_contratacao_normalizado = tipo_contratacao.upper()
+            campos_pessoais = {
+                "nome_social": request.form.get("nome_social", "").strip(),
+                "rg": request.form.get("rg", "").strip(),
+                "orgao_emissor_rg": request.form.get("orgao_emissor_rg", "").strip(),
+                "uf_rg": request.form.get("uf_rg", "").strip().upper(),
+                "data_nascimento": request.form.get("data_nascimento", "").strip(),
+                "pis_pasep": request.form.get("pis_pasep", "").strip(),
+                "ctps_numero": request.form.get("ctps_numero", "").strip(),
+                "ctps_serie": request.form.get("ctps_serie", "").strip(),
+                "email_corporativo": request.form.get("email_corporativo", "").strip(),
+                "email_pessoal": request.form.get("email_pessoal", "").strip(),
+                "contato_emergencia_nome": request.form.get("contato_emergencia_nome", "").strip(),
+                "contato_emergencia_telefone": request.form.get("contato_emergencia_telefone", "").strip(),
+                "cep": request.form.get("cep", "").strip(),
+                "logradouro": request.form.get("logradouro", "").strip(),
+                "numero_endereco": request.form.get("numero_endereco", "").strip(),
+                "complemento": request.form.get("complemento", "").strip(),
+                "bairro": request.form.get("bairro", "").strip(),
+                "cidade": request.form.get("cidade", "").strip(),
+                "uf": request.form.get("uf", "").strip().upper(),
+                "matricula": request.form.get("matricula", "").strip(),
+                "departamento": request.form.get("departamento", "").strip(),
+                "data_desligamento": request.form.get("data_desligamento", "").strip(),
+                "status_rh": request.form.get("status_rh", "Ativo").strip(),
+                "banco": request.form.get("banco", "").strip(),
+                "agencia": request.form.get("agencia", "").strip(),
+                "conta": request.form.get("conta", "").strip(),
+                "chave_pix": request.form.get("chave_pix", "").strip(),
+                "cnpj_pj": request.form.get("cnpj_pj", "").strip(),
+            }
             try:
-                remuneracao_mensal = Decimal(
-                    request.form.get("remuneracao_mensal", "").strip().replace(",", ".")
-                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                remuneracao_mensal = converter_valor_monetario_br(request.form.get("remuneracao_mensal", ""))
             except (InvalidOperation, TypeError, ValueError):
                 conexao.close()
                 return "Informe uma remuneração mensal válida.", 400
@@ -1949,12 +2240,31 @@ def recursos_humanos():
             if (not nome and not usuario_id_texto) or not cargo:
                 conexao.close()
                 return "Informe o nome e o cargo do colaborador.", 400
-            if tipo_contratacao not in ("CLT", "PJ"):
+            if len(cpf_numeros) != 11:
                 conexao.close()
-                return "Selecione se o colaborador é CLT ou PJ.", 400
+                return "Informe um CPF válido com 11 números.", 400
+            if tipo_contratacao_normalizado not in ("CLT", "PJ", "ESTAGIÁRIO", "TEMPORÁRIO", "SÓCIO"):
+                conexao.close()
+                return "Selecione um tipo de vínculo válido.", 400
+            if campos_pessoais["status_rh"] not in ("Ativo", "Férias", "Afastado", "Desligado"):
+                conexao.close()
+                return "Selecione uma situação válida para o colaborador.", 400
             if not remuneracao_mensal.is_finite() or remuneracao_mensal < 0:
                 conexao.close()
                 return "A remuneração mensal deve ser um valor válido e não negativo.", 400
+            for campo_data in ("data_nascimento", "data_desligamento"):
+                if campos_pessoais[campo_data]:
+                    try:
+                        date.fromisoformat(campos_pessoais[campo_data])
+                    except ValueError:
+                        conexao.close()
+                        return "Confira as datas pessoais e de desligamento.", 400
+            if data_admissao:
+                try:
+                    date.fromisoformat(data_admissao)
+                except ValueError:
+                    conexao.close()
+                    return "Informe uma data de admissão válida.", 400
 
             usuario_id = None
             usuario_sistema = None
@@ -1979,19 +2289,78 @@ def recursos_humanos():
                     return "Este usuário não está disponível para vínculo.", 409
                 nome = usuario_sistema["nome"]
 
+            cpf_existente = conexao.execute("""
+                SELECT id FROM colaboradores
+                WHERE empresa_id = ?
+                  AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(documento, ''), '.', ''), '-', ''), '/', ''), ' ', '') = ?
+                LIMIT 1
+            """, (empresa_id, cpf_numeros)).fetchone()
+            if cpf_existente:
+                conexao.close()
+                return "Este CPF já está cadastrado para outro colaborador.", 409
+
+            if campos_pessoais["matricula"]:
+                matricula_existente = conexao.execute("""
+                    SELECT id FROM colaboradores WHERE empresa_id = ? AND matricula = ?
+                """, (empresa_id, campos_pessoais["matricula"])).fetchone()
+                if matricula_existente:
+                    conexao.close()
+                    return "Esta matrícula já está cadastrada.", 409
+
             cursor_colaborador = conexao.execute("""
                 INSERT INTO colaboradores (
                     empresa_id, nome, documento, cargo,
                     data_admissao, telefone, tipo_contratacao,
                     remuneracao_mensal, situacao, comissionado,
-                    comissionado_locacao
+                    comissionado_locacao, nome_social, rg, orgao_emissor_rg,
+                    uf_rg, data_nascimento, pis_pasep, ctps_numero, ctps_serie,
+                    email_corporativo, email_pessoal, contato_emergencia_nome,
+                    contato_emergencia_telefone, cep, logradouro, numero_endereco,
+                    complemento, bairro, cidade, uf, matricula, departamento,
+                    data_desligamento, status_rh, banco, agencia, conta, chave_pix,
+                    cnpj_pj
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Ativo', ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
-                empresa_id, nome, documento, cargo,
-                data_admissao or None, telefone, tipo_contratacao,
-                float(remuneracao_mensal), comissionado, comissionado_locacao
+                empresa_id, nome, documento, cargo, data_admissao or None,
+                telefone, tipo_contratacao, float(remuneracao_mensal),
+                "Inativo" if campos_pessoais["status_rh"] == "Desligado" else "Ativo",
+                comissionado, comissionado_locacao,
+                campos_pessoais["nome_social"] or None,
+                campos_pessoais["rg"] or None,
+                campos_pessoais["orgao_emissor_rg"] or None,
+                campos_pessoais["uf_rg"] or None,
+                campos_pessoais["data_nascimento"] or None,
+                campos_pessoais["pis_pasep"] or None,
+                campos_pessoais["ctps_numero"] or None,
+                campos_pessoais["ctps_serie"] or None,
+                campos_pessoais["email_corporativo"] or None,
+                campos_pessoais["email_pessoal"] or None,
+                campos_pessoais["contato_emergencia_nome"] or None,
+                campos_pessoais["contato_emergencia_telefone"] or None,
+                campos_pessoais["cep"] or None,
+                campos_pessoais["logradouro"] or None,
+                campos_pessoais["numero_endereco"] or None,
+                campos_pessoais["complemento"] or None,
+                campos_pessoais["bairro"] or None,
+                campos_pessoais["cidade"] or None,
+                campos_pessoais["uf"] or None,
+                campos_pessoais["matricula"] or None,
+                campos_pessoais["departamento"] or None,
+                campos_pessoais["data_desligamento"] or None,
+                campos_pessoais["status_rh"],
+                campos_pessoais["banco"] or None,
+                campos_pessoais["agencia"] or None,
+                campos_pessoais["conta"] or None,
+                campos_pessoais["chave_pix"] or None,
+                campos_pessoais["cnpj_pj"] or None,
             ))
+            if not campos_pessoais["matricula"]:
+                matricula_gerada = f"COL-{cursor_colaborador.lastrowid:05d}"
+                conexao.execute("""
+                    UPDATE colaboradores SET matricula = ?
+                    WHERE id = ? AND empresa_id = ?
+                """, (matricula_gerada, cursor_colaborador.lastrowid, empresa_id))
             if usuario_id is not None:
                 vinculo = conexao.execute("""
                     UPDATE usuarios SET colaborador_id = ?
@@ -2011,6 +2380,17 @@ def recursos_humanos():
             except (TypeError, ValueError):
                 conexao.close()
                 return "Colaborador inválido.", 400
+
+            colaborador_status = conexao.execute("""
+                SELECT situacao FROM colaboradores
+                WHERE id = ? AND empresa_id = ?
+            """, (colaborador_id, empresa_id)).fetchone()
+            if colaborador_status is None:
+                conexao.close()
+                return "Colaborador não encontrado.", 404
+            if colaborador_status["situacao"] != "Ativo":
+                conexao.close()
+                return "Não é permitido alterar comissões de colaborador inativo.", 409
 
             atualizado = conexao.execute("""
                 UPDATE colaboradores
@@ -2042,9 +2422,17 @@ def recursos_humanos():
 
             atualizado = conexao.execute("""
                 UPDATE colaboradores
-                SET situacao = ?
+                SET situacao = ?, status_rh = ?,
+                    data_desligamento = CASE
+                        WHEN ? = 'Inativo' THEN COALESCE(data_desligamento, ?)
+                        ELSE NULL
+                    END
                 WHERE id = ? AND empresa_id = ?
-            """, (situacao, colaborador_id, empresa_id))
+            """, (
+                situacao,
+                "Desligado" if situacao == "Inativo" else "Ativo",
+                situacao, date.today().isoformat(), colaborador_id, empresa_id
+            ))
             if not atualizado.rowcount:
                 conexao.close()
                 return "Colaborador não encontrado.", 404
@@ -2053,19 +2441,101 @@ def recursos_humanos():
             conexao.close()
             return redirect(url_for("recursos_humanos", secao="colaboradores"))
 
+        if acao == "editar_pagamento_salarial":
+            from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+            perfil = session.get("perfil")
+            modulos_usuario = set(session.get("modulos", []))
+            autorizado = (
+                perfil == "Proprietario"
+                or ("rh" in modulos_usuario and perfil not in (
+                    "Financeiro", "Logistica", "Comercial"
+                ))
+            )
+            if not autorizado:
+                conexao.close()
+                return "Somente o Proprietário ou o RH pode editar pagamentos salariais.", 403
+
+            try:
+                pagamento_id = int(request.form.get("pagamento_id", ""))
+                valor = converter_valor_monetario_br(request.form.get("valor_pagamento", ""))
+                vencimento = request.form.get("data_vencimento", "").strip()
+                datetime.strptime(vencimento, "%Y-%m-%d")
+                observacoes = request.form.get("observacoes", "").strip()[:1000]
+            except (InvalidOperation, TypeError, ValueError):
+                conexao.close()
+                return "Confira o valor e a data de vencimento informados.", 400
+
+            if pagamento_id <= 0 or not valor.is_finite() or valor <= 0:
+                conexao.close()
+                return "O valor do pagamento deve ser maior que zero.", 400
+
+            try:
+                conexao.execute("BEGIN IMMEDIATE")
+                pagamento = conexao.execute("""
+                    SELECT ps.id, ps.competencia, ps.conta_pagar_id,
+                           cp.situacao, cp.data_pagamento,
+                           c.situacao AS colaborador_situacao
+                    FROM rh_pagamentos_salariais AS ps
+                    JOIN contas_pagar AS cp
+                      ON cp.id = ps.conta_pagar_id
+                     AND cp.empresa_id = ps.empresa_id
+                    JOIN colaboradores AS c
+                      ON c.id = ps.colaborador_id
+                     AND c.empresa_id = ps.empresa_id
+                    WHERE ps.id = ? AND ps.empresa_id = ?
+                """, (pagamento_id, empresa_id)).fetchone()
+
+                if pagamento is None:
+                    conexao.rollback()
+                    conexao.close()
+                    return "Pagamento salarial não encontrado.", 404
+                if pagamento["colaborador_situacao"] != "Ativo":
+                    conexao.rollback()
+                    conexao.close()
+                    return "Não é permitido editar pagamento de colaborador inativo.", 409
+                if pagamento["situacao"] != "Pendente" or pagamento["data_pagamento"]:
+                    conexao.rollback()
+                    conexao.close()
+                    return "Este pagamento já foi baixado e não pode ser editado.", 409
+
+                conexao.execute("""
+                    UPDATE contas_pagar
+                    SET valor = ?, data_vencimento = ?, observacoes = ?
+                    WHERE id = ? AND empresa_id = ? AND situacao = 'Pendente'
+                      AND data_pagamento IS NULL
+                """, (
+                    float(valor), vencimento,
+                    (f"Valor final informado pela contabilidade. {observacoes}").strip(),
+                    pagamento["conta_pagar_id"], empresa_id
+                ))
+                conexao.execute("""
+                    UPDATE rh_pagamentos_salariais
+                    SET valor = ?, data_vencimento = ?, observacoes = ?
+                    WHERE id = ? AND empresa_id = ?
+                """, (float(valor), vencimento, observacoes, pagamento_id, empresa_id))
+                conexao.commit()
+            except Exception:
+                conexao.rollback()
+                conexao.close()
+                raise
+
+            conexao.close()
+            return redirect(url_for(
+                "recursos_humanos", secao="pagamentos",
+                mes_pagamentos=pagamento["competencia"]
+            ))
+
         if acao == "pagamento_salarial":
             from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
             try:
                 colaborador_id = int(request.form.get("colaborador_id", ""))
                 competencia = request.form.get("competencia", "").strip()
-                valor_texto = request.form.get("valor_pagamento", "").strip()
                 vencimento = request.form.get("data_vencimento", "").strip()
                 datetime.strptime(competencia, "%Y-%m")
                 datetime.strptime(vencimento, "%Y-%m-%d")
-                valor = Decimal(valor_texto.replace(",", ".")).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
+                valor = converter_valor_monetario_br(request.form.get("valor_pagamento", ""))
             except (InvalidOperation, TypeError, ValueError):
                 conexao.close()
                 return "Confira o colaborador, a competência, o valor e o vencimento.", 400
@@ -2074,15 +2544,20 @@ def recursos_humanos():
                 conexao.close()
                 return "O valor do pagamento deve ser maior que zero.", 400
 
+            conexao.execute("BEGIN IMMEDIATE")
             colaborador = conexao.execute("""
-                SELECT id, nome FROM colaboradores
+                SELECT id, nome, situacao FROM colaboradores
                 WHERE id = ? AND empresa_id = ?
             """, (colaborador_id, empresa_id)).fetchone()
             if colaborador is None:
+                conexao.rollback()
                 conexao.close()
                 return "Colaborador não encontrado.", 404
+            if colaborador["situacao"] != "Ativo":
+                conexao.rollback()
+                conexao.close()
+                return "Não é permitido registrar novo pagamento para colaborador inativo.", 409
 
-            conexao.execute("BEGIN IMMEDIATE")
             existente = conexao.execute("""
                 SELECT id FROM rh_pagamentos_salariais
                 WHERE empresa_id = ? AND colaborador_id = ?
@@ -2125,6 +2600,37 @@ def recursos_humanos():
                 conexao.close()
                 raise
 
+            conexao.close()
+            return redirect(url_for(
+                "recursos_humanos", secao="pagamentos",
+                mes_pagamentos=competencia
+            ))
+
+        if acao == "ponto_enviado":
+            try:
+                colaborador_id = int(request.form.get("colaborador_id", ""))
+                competencia = request.form.get("competencia", "").strip()
+                datetime.strptime(competencia, "%Y-%m")
+            except (TypeError, ValueError):
+                conexao.close()
+                return "Confira o colaborador e a competência informados.", 400
+
+            registro_ponto = conexao.execute("""
+                SELECT id FROM rh_ponto
+                WHERE empresa_id = ? AND colaborador_id = ? AND competencia = ?
+            """, (empresa_id, colaborador_id, competencia)).fetchone()
+            if registro_ponto is None:
+                conexao.close()
+                return "Registre o resumo do ponto antes de marcar o envio.", 409
+
+            conexao.execute("""
+                UPDATE rh_ponto
+                SET enviado_escritorio_em = COALESCE(
+                    enviado_escritorio_em, CURRENT_TIMESTAMP
+                )
+                WHERE id = ? AND empresa_id = ?
+            """, (registro_ponto["id"], empresa_id))
+            conexao.commit()
             conexao.close()
             return redirect(url_for(
                 "recursos_humanos", secao="pagamentos",
@@ -2204,10 +2710,10 @@ def recursos_humanos():
                 colaborador_id = int(request.form.get("colaborador_id", ""))
                 competencia = request.form.get("competencia", "").strip()
                 datetime.strptime(competencia, "%Y-%m")
-                vale_transporte = float(
+                vale_transporte = converter_valor_monetario_br(
                     request.form.get("vale_transporte", "0")
                 )
-                vale_alimentacao = float(
+                vale_alimentacao = converter_valor_monetario_br(
                     request.form.get("vale_alimentacao", "0")
                 )
             except (TypeError, ValueError):
@@ -2216,8 +2722,8 @@ def recursos_humanos():
 
             if (
                 colaborador_id <= 0
-                or not isfinite(vale_transporte)
-                or not isfinite(vale_alimentacao)
+                or not vale_transporte.is_finite()
+                or not vale_alimentacao.is_finite()
                 or vale_transporte < 0
                 or vale_alimentacao < 0
             ):
@@ -2260,14 +2766,14 @@ def recursos_humanos():
                 if (
                     "Vale-transporte" in tipos_bloqueados
                     and round(float(existente["vale_transporte"]), 2)
-                    != round(vale_transporte, 2)
+                    != round(float(vale_transporte), 2)
                 ):
                     conexao.close()
                     return "O vale-transporte deste mês já foi lançado e não pode ser alterado.", 409
                 if (
                     "Vale-alimentação" in tipos_bloqueados
                     and round(float(existente["vale_alimentacao"]), 2)
-                    != round(vale_alimentacao, 2)
+                    != round(float(vale_alimentacao), 2)
                 ):
                     conexao.close()
                     return "O vale-alimentação deste mês já foi lançado e não pode ser alterado.", 409
@@ -2286,7 +2792,7 @@ def recursos_humanos():
                         observacoes = ?
                     WHERE id = ? AND empresa_id = ?
                 """, (
-                    vale_transporte, vale_alimentacao, observacoes,
+                    float(vale_transporte), float(vale_alimentacao), observacoes,
                     existente["id"], empresa_id
                 ))
             else:
@@ -2298,7 +2804,7 @@ def recursos_humanos():
                     VALUES (?, ?, ?, ?, ?, ?)
                 """, (
                     empresa_id, colaborador_id, competencia,
-                    vale_transporte, vale_alimentacao, observacoes
+                    float(vale_transporte), float(vale_alimentacao), observacoes
                 ))
 
             conexao.commit()
@@ -2735,8 +3241,10 @@ def recursos_humanos():
 
     pagamentos_salariais = conexao.execute("""
         SELECT p.*, c.nome AS colaborador_nome,
+               c.situacao AS colaborador_situacao,
                cp.valor AS valor_conta,
                cp.data_vencimento AS vencimento_conta,
+               cp.criado_em AS data_cadastro_conta,
                cp.situacao AS situacao_pagamento
         FROM rh_pagamentos_salariais AS p
         JOIN colaboradores AS c
@@ -2749,6 +3257,50 @@ def recursos_humanos():
     total_pagamentos_salariais = sum(
         pagamento["valor_conta"] for pagamento in pagamentos_salariais
     )
+
+    acompanhamento_rh_mensal = conexao.execute("""
+        SELECT c.id AS colaborador_id, c.nome AS colaborador_nome,
+               p.id AS ponto_id,
+               p.enviado_escritorio_em,
+               h.id AS holerite_id, h.nome_arquivo AS holerite_nome,
+               h.enviado_em AS holerite_enviado_em,
+               ps.id AS pagamento_id,
+               cp.situacao AS situacao_pagamento,
+               cp.data_vencimento AS vencimento_pagamento,
+               cp.data_pagamento AS data_pagamento,
+               cp.valor AS valor_pagamento
+        FROM colaboradores AS c
+        LEFT JOIN rh_ponto AS p
+          ON p.empresa_id = c.empresa_id
+          AND p.colaborador_id = c.id
+          AND p.competencia = ?
+        LEFT JOIN rh_holerites AS h
+          ON h.empresa_id = c.empresa_id
+          AND h.colaborador_id = c.id
+          AND h.competencia = ?
+        LEFT JOIN rh_pagamentos_salariais AS ps
+          ON ps.empresa_id = c.empresa_id
+          AND ps.colaborador_id = c.id
+          AND ps.competencia = ?
+        LEFT JOIN contas_pagar AS cp
+          ON cp.id = ps.conta_pagar_id AND cp.empresa_id = ps.empresa_id
+        WHERE c.empresa_id = ?
+          AND (c.situacao = 'Ativo' OR p.id IS NOT NULL
+               OR h.id IS NOT NULL OR ps.id IS NOT NULL)
+        ORDER BY c.nome
+    """, (
+        mes_pagamentos, mes_pagamentos, mes_pagamentos, empresa_id
+    )).fetchall()
+
+    holerites_mes = conexao.execute("""
+        SELECT h.id, h.competencia, h.nome_arquivo, h.enviado_em,
+               c.nome AS colaborador_nome
+        FROM rh_holerites AS h
+        JOIN colaboradores AS c
+          ON c.id = h.colaborador_id AND c.empresa_id = h.empresa_id
+        WHERE h.empresa_id = ? AND h.competencia = ?
+        ORDER BY c.nome
+    """, (empresa_id, mes_pagamentos)).fetchall()
 
     beneficios = conexao.execute("""
         SELECT b.*, c.nome AS colaborador_nome,
@@ -2925,6 +3477,8 @@ def recursos_humanos():
         mes_pagamentos=mes_pagamentos,
         pagamentos_salariais=pagamentos_salariais,
         total_pagamentos_salariais=total_pagamentos_salariais,
+        holerites_mes=holerites_mes,
+        acompanhamento_rh_mensal=acompanhamento_rh_mensal,
         percentual_comissao=percentual_comissao,
         base_comissao=base_comissao,
         percentual_comissao_locacao=percentual_comissao_locacao,
@@ -3349,10 +3903,32 @@ def estoque_consulta():
     return render_template("estoque_consulta.html", produtos=produtos)
 
 
+@app.route("/rh/colaboradores/<int:id>/visualizar", methods=["GET"])
+def visualizar_colaborador(id):
+    empresa_id = session.get("empresa_id")
+    if not empresa_id:
+        return redirect(url_for("login"))
+
+    conexao = conectar()
+    colaborador = conexao.execute("""
+        SELECT * FROM colaboradores
+        WHERE id = ? AND empresa_id = ?
+    """, (id, empresa_id)).fetchone()
+    conexao.close()
+
+    if colaborador is None:
+        return "Colaborador não encontrado.", 404
+    if colaborador["situacao"] != "Inativo":
+        return "A consulta somente leitura está disponível para colaboradores inativos.", 403
+
+    return render_template("visualizar_colaborador.html", colaborador=colaborador)
+
+
 @app.route("/rh/colaboradores/<int:id>/editar", methods=["GET", "POST"])
 def editar_colaborador(id):
     from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
     from hmac import compare_digest
+    import re
 
     empresa_id = session["empresa_id"]
     conexao = conectar()
@@ -3365,6 +3941,10 @@ def editar_colaborador(id):
         conexao.close()
         return "Colaborador não encontrado.", 404
 
+    if colaborador["situacao"] != "Ativo":
+        conexao.close()
+        return "Colaborador inativo. Os dados estão disponíveis somente para consulta.", 409
+
     if request.method == "POST":
         token = request.form.get("csrf_token", "")
         token_esperado = session.get("csrf_rh", "")
@@ -3376,15 +3956,43 @@ def editar_colaborador(id):
 
         nome = request.form.get("nome", "").strip()
         documento = request.form.get("documento", "").strip()
+        cpf_numeros = re.sub(r"\D", "", documento)
         cargo = request.form.get("cargo", "").strip()
         data_admissao = request.form.get("data_admissao", "").strip()
         telefone = request.form.get("telefone", "").strip()
-        tipo_contratacao = request.form.get("tipo_contratacao", "").strip().upper()
-        situacao = request.form.get("situacao", "").strip()
+        tipo_contratacao = request.form.get("tipo_contratacao", "").strip()
+        status_rh = request.form.get("status_rh", "").strip()
+        campos_pessoais = {
+            "nome_social": request.form.get("nome_social", "").strip(),
+            "rg": request.form.get("rg", "").strip(),
+            "orgao_emissor_rg": request.form.get("orgao_emissor_rg", "").strip(),
+            "uf_rg": request.form.get("uf_rg", "").strip().upper(),
+            "data_nascimento": request.form.get("data_nascimento", "").strip(),
+            "pis_pasep": request.form.get("pis_pasep", "").strip(),
+            "ctps_numero": request.form.get("ctps_numero", "").strip(),
+            "ctps_serie": request.form.get("ctps_serie", "").strip(),
+            "email_corporativo": request.form.get("email_corporativo", "").strip(),
+            "email_pessoal": request.form.get("email_pessoal", "").strip(),
+            "contato_emergencia_nome": request.form.get("contato_emergencia_nome", "").strip(),
+            "contato_emergencia_telefone": request.form.get("contato_emergencia_telefone", "").strip(),
+            "cep": request.form.get("cep", "").strip(),
+            "logradouro": request.form.get("logradouro", "").strip(),
+            "numero_endereco": request.form.get("numero_endereco", "").strip(),
+            "complemento": request.form.get("complemento", "").strip(),
+            "bairro": request.form.get("bairro", "").strip(),
+            "cidade": request.form.get("cidade", "").strip(),
+            "uf": request.form.get("uf", "").strip().upper(),
+            "matricula": request.form.get("matricula", "").strip(),
+            "departamento": request.form.get("departamento", "").strip(),
+            "data_desligamento": request.form.get("data_desligamento", "").strip(),
+            "banco": request.form.get("banco", "").strip(),
+            "agencia": request.form.get("agencia", "").strip(),
+            "conta": request.form.get("conta", "").strip(),
+            "chave_pix": request.form.get("chave_pix", "").strip(),
+            "cnpj_pj": request.form.get("cnpj_pj", "").strip(),
+        }
         try:
-            remuneracao_mensal = Decimal(
-                request.form.get("remuneracao_mensal", "").strip().replace(",", ".")
-            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            remuneracao_mensal = converter_valor_monetario_br(request.form.get("remuneracao_mensal", ""))
         except (InvalidOperation, TypeError, ValueError):
             conexao.close()
             return "Informe uma remuneração mensal válida.", 400
@@ -3392,10 +4000,13 @@ def editar_colaborador(id):
         if not nome or not cargo:
             conexao.close()
             return "Informe o nome e o cargo do colaborador.", 400
-        if tipo_contratacao not in ("CLT", "PJ"):
+        if len(cpf_numeros) != 11:
             conexao.close()
-            return "Selecione se o colaborador é CLT ou PJ.", 400
-        if situacao not in ("Ativo", "Inativo"):
+            return "Informe um CPF válido com 11 números.", 400
+        if tipo_contratacao.upper() not in ("CLT", "PJ", "ESTAGIÁRIO", "TEMPORÁRIO", "SÓCIO"):
+            conexao.close()
+            return "Selecione um tipo de vínculo válido.", 400
+        if status_rh not in ("Ativo", "Férias", "Afastado", "Desligado"):
             conexao.close()
             return "Selecione uma situação válida para o colaborador.", 400
         if not remuneracao_mensal.is_finite() or remuneracao_mensal < 0:
@@ -3408,18 +4019,87 @@ def editar_colaborador(id):
                 conexao.close()
                 return "Informe uma data de admissão válida.", 400
 
+        for campo_data in ("data_nascimento", "data_desligamento"):
+            if campos_pessoais[campo_data]:
+                try:
+                    date.fromisoformat(campos_pessoais[campo_data])
+                except ValueError:
+                    conexao.close()
+                    return "Confira a data de nascimento e a data de desligamento.", 400
+
+        cpf_existente = conexao.execute("""
+            SELECT id FROM colaboradores
+            WHERE empresa_id = ? AND id != ?
+              AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(documento, ''), '.', ''), '-', ''), '/', ''), ' ', '') = ?
+            LIMIT 1
+        """, (empresa_id, id, cpf_numeros)).fetchone()
+        if cpf_existente:
+            conexao.close()
+            return "Este CPF já está cadastrado para outro colaborador.", 409
+        if campos_pessoais["matricula"]:
+            matricula_existente = conexao.execute("""
+                SELECT id FROM colaboradores
+                WHERE empresa_id = ? AND matricula = ? AND id != ?
+            """, (empresa_id, campos_pessoais["matricula"], id)).fetchone()
+            if matricula_existente:
+                conexao.close()
+                return "Esta matrícula já está cadastrada.", 409
+
+        situacao = "Inativo" if status_rh == "Desligado" else "Ativo"
+        if status_rh == "Desligado" and not campos_pessoais["data_desligamento"]:
+            campos_pessoais["data_desligamento"] = date.today().isoformat()
+        elif status_rh != "Desligado":
+            campos_pessoais["data_desligamento"] = ""
+
         conexao.execute("""
             UPDATE colaboradores
             SET nome = ?, documento = ?, cargo = ?, data_admissao = ?,
                 telefone = ?, tipo_contratacao = ?, remuneracao_mensal = ?,
-                comissionado = ?, comissionado_locacao = ?, situacao = ?
+                comissionado = ?, comissionado_locacao = ?, situacao = ?,
+                nome_social = ?, rg = ?, orgao_emissor_rg = ?, uf_rg = ?,
+                data_nascimento = ?, pis_pasep = ?, ctps_numero = ?, ctps_serie = ?,
+                email_corporativo = ?, email_pessoal = ?,
+                contato_emergencia_nome = ?, contato_emergencia_telefone = ?,
+                cep = ?, logradouro = ?, numero_endereco = ?, complemento = ?,
+                bairro = ?, cidade = ?, uf = ?, matricula = ?, departamento = ?,
+                data_desligamento = ?, status_rh = ?, banco = ?, agencia = ?,
+                conta = ?, chave_pix = ?, cnpj_pj = ?
             WHERE id = ? AND empresa_id = ?
         """, (
             nome, documento or None, cargo, data_admissao or None,
             telefone or None, tipo_contratacao, float(remuneracao_mensal),
             1 if request.form.get("comissionado") == "1" else 0,
             1 if request.form.get("comissionado_locacao") == "1" else 0,
-            situacao, id, empresa_id
+            situacao,
+            campos_pessoais["nome_social"] or None,
+            campos_pessoais["rg"] or None,
+            campos_pessoais["orgao_emissor_rg"] or None,
+            campos_pessoais["uf_rg"] or None,
+            campos_pessoais["data_nascimento"] or None,
+            campos_pessoais["pis_pasep"] or None,
+            campos_pessoais["ctps_numero"] or None,
+            campos_pessoais["ctps_serie"] or None,
+            campos_pessoais["email_corporativo"] or None,
+            campos_pessoais["email_pessoal"] or None,
+            campos_pessoais["contato_emergencia_nome"] or None,
+            campos_pessoais["contato_emergencia_telefone"] or None,
+            campos_pessoais["cep"] or None,
+            campos_pessoais["logradouro"] or None,
+            campos_pessoais["numero_endereco"] or None,
+            campos_pessoais["complemento"] or None,
+            campos_pessoais["bairro"] or None,
+            campos_pessoais["cidade"] or None,
+            campos_pessoais["uf"] or None,
+            campos_pessoais["matricula"] or None,
+            campos_pessoais["departamento"] or None,
+            campos_pessoais["data_desligamento"] or None,
+            status_rh,
+            campos_pessoais["banco"] or None,
+            campos_pessoais["agencia"] or None,
+            campos_pessoais["conta"] or None,
+            campos_pessoais["chave_pix"] or None,
+            campos_pessoais["cnpj_pj"] or None,
+            id, empresa_id
         ))
         conexao.commit()
         conexao.close()
@@ -4250,10 +4930,32 @@ def locacoes():
         if configuracao_locacao else "empresa"
     )
 
-    filtro_locacoes = "" if ver_locacoes_da_equipe else " AND locacoes.colaborador_id = ?"
-    parametros_locacoes = (empresa_id,) if ver_locacoes_da_equipe else (
-        empresa_id, session.get("colaborador_id")
-    )
+    hoje = date.today().isoformat()
+    busca_locacao = request.args.get("busca", "").strip()[:100]
+    situacao_locacao = request.args.get("situacao", "").strip()
+    if situacao_locacao not in ("", "Ativa", "Atrasada", "Finalizada"):
+        situacao_locacao = ""
+
+    filtros_locacoes = []
+    parametros_locacoes = [empresa_id]
+    if not ver_locacoes_da_equipe:
+        filtros_locacoes.append("locacoes.colaborador_id = ?")
+        parametros_locacoes.append(session.get("colaborador_id"))
+    if busca_locacao:
+        filtros_locacoes.append("(clientes.nome LIKE ? OR equipamentos.nome LIKE ?)")
+        termo_busca = f"%{busca_locacao}%"
+        parametros_locacoes.extend((termo_busca, termo_busca))
+    if situacao_locacao == "Ativa":
+        filtros_locacoes.append("locacoes.situacao = 'Ativa' AND locacoes.data_prevista_devolucao >= ?")
+        parametros_locacoes.append(hoje)
+    elif situacao_locacao == "Atrasada":
+        filtros_locacoes.append("locacoes.situacao = 'Ativa' AND locacoes.data_prevista_devolucao < ?")
+        parametros_locacoes.append(hoje)
+    elif situacao_locacao == "Finalizada":
+        filtros_locacoes.append("locacoes.situacao != 'Ativa'")
+    where_locacoes = " AND ".join(filtros_locacoes)
+    if where_locacoes:
+        where_locacoes = " AND " + where_locacoes
     registros = cursor.execute("""
         SELECT locacoes.*, clientes.nome AS cliente_nome,
                equipamentos.nome AS equipamento_nome,
@@ -4265,9 +4967,9 @@ def locacoes():
           ON responsavel.id = locacoes.colaborador_id
           AND responsavel.empresa_id = locacoes.empresa_id
         WHERE locacoes.empresa_id = ?
-    """ + filtro_locacoes + """
+    """ + where_locacoes + """
         ORDER BY locacoes.id DESC
-    """, parametros_locacoes).fetchall()
+    """, tuple(parametros_locacoes)).fetchall()
 
     competencia_metas = date.today().strftime("%Y-%m")
     metas_locacoes = cursor.execute("""
@@ -4289,9 +4991,6 @@ def locacoes():
 
     conexao.close()
 
-    # Data atual para identificar locações atrasadas
-    hoje = date.today().isoformat()
-
     return render_template(
         "locacoes.html",
         clientes=clientes,
@@ -4304,6 +5003,8 @@ def locacoes():
         metas_locacoes=metas_locacoes,
         valor_contratos_mes=valor_contratos_mes,
         ver_locacoes_da_equipe=ver_locacoes_da_equipe,
+        busca_locacao=busca_locacao,
+        situacao_locacao=situacao_locacao,
     )
 
 
@@ -4511,9 +5212,10 @@ def contas_pagar():
                 valor,
                 data_vencimento,
                 situacao,
-                observacoes
+                observacoes,
+                criado_em
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'Pendente', ?)
+            VALUES (?, ?, ?, ?, ?, ?, 'Pendente', ?, datetime('now','localtime'))
         """, (
             empresa_id,
             descricao,

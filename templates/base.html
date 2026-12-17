@@ -734,5 +734,60 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 });
 </script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    function formatarDocumento(valor, somenteCpf = false) {
+        const limite = somenteCpf ? 11 : 14;
+        const numeros = valor.replace(/\D/g, "").slice(0, limite);
+        if (!somenteCpf && numeros.length > 11) {
+            return numeros
+                .replace(/^(\d{2})(\d)/, "$1.$2")
+                .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
+                .replace(/\.(\d{3})(\d)/, ".$1/$2")
+                .replace(/(\d{4})(\d)/, "$1-$2");
+        }
+        return numeros
+            .replace(/^(\d{3})(\d)/, "$1.$2")
+            .replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
+            .replace(/\.(\d{3})(\d)/, ".$1-$2");
+    }
+
+    function formatarTelefone(valor) {
+        const numeros = valor.replace(/\D/g, "").slice(0, 11);
+        if (!numeros) return "";
+        if (numeros.length <= 2) return `(${numeros}`;
+        const ddd = numeros.slice(0, 2);
+        const restante = numeros.slice(2);
+        if (numeros.length <= 10) {
+            if (restante.length <= 4) return `(${ddd}) ${restante}`;
+            return `(${ddd}) ${restante.slice(0, 4)}-${restante.slice(4)}`;
+        }
+        if (restante.length <= 5) return `(${ddd}) ${restante}`;
+        return `(${ddd}) ${restante.slice(0, 5)}-${restante.slice(5)}`;
+    }
+
+    function formatarCep(valor) {
+        return valor.replace(/\D/g, "").slice(0, 8).replace(/^(\d{5})(\d)/, "$1-$2");
+    }
+
+    document.querySelectorAll("[data-mascara]").forEach(campo => {
+        const aplicar = () => {
+            const cursorNoFim = campo.selectionStart === campo.value.length;
+            if (campo.dataset.mascara === "telefone") {
+                campo.value = formatarTelefone(campo.value);
+            } else if (campo.dataset.mascara === "cep") {
+                campo.value = formatarCep(campo.value);
+            } else {
+                campo.value = formatarDocumento(campo.value, campo.dataset.mascara === "cpf");
+            }
+            if (cursorNoFim && typeof campo.setSelectionRange === "function") {
+                campo.setSelectionRange(campo.value.length, campo.value.length);
+            }
+        };
+        campo.addEventListener("input", aplicar);
+        aplicar();
+    });
+});
+</script>
 </body>
 </html>

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Visualizar colaborador - SGF Industrial{% endblock %}
+{% block estilos %}
+<style>
+.container{width:100%;margin:0}.topo{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;background:#C5D5E8;padding:14px 18px;border-radius:6px}.topo h1{color:#1E293B;margin:0 0 4px;font-size:22px;font-weight:600}.subtitulo{color:#46566A;margin:0;font-size:14px}.card{background:#FFF;border:1px solid #DCE3EC;border-radius:12px;padding:24px;margin-bottom:22px;box-shadow:0 4px 14px rgba(23,54,93,.05)}.titulo-secao{background:#E8EEF5;border-radius:5px;padding:12px 15px;margin-bottom:16px}.titulo-secao h2{color:#1E3A5F;margin:0;font-size:17px}.dados-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px}.dado{padding:10px 12px;background:#F7F9FC;border:1px solid #E1E8F0;border-radius:7px;min-width:0}.dado label{display:block;color:#64748B;font-size:12px;font-weight:700;margin-bottom:5px}.dado span{display:block;color:#263445;font-size:14px;overflow-wrap:anywhere;min-height:18px}.acoes{display:flex;gap:10px;flex-wrap:wrap}.botao{display:inline-block;padding:10px 16px;border-radius:6px;text-decoration:none;font-size:13px;font-weight:600}.voltar{background:#17365D;color:#FFF}.aviso{padding:11px 14px;background:#FFF4E5;color:#805000;border:1px solid #F2D6A5;border-radius:7px;margin-bottom:18px;font-size:13px}@media(max-width:650px){.dados-grid{grid-template-columns:1fr}.card{padding:18px}}
+</style>
+{% endblock %}
+{% block conteudo %}
+<div class="container">
+  <div class="topo"><div><h1>Consulta de colaborador</h1><p class="subtitulo">Dados cadastrais em modo somente leitura.</p></div></div>
+  <div class="aviso">Colaborador inativo — os dados podem ser consultados, mas não alterados nesta tela.</div>
+  {% macro campo(rotulo, valor) %}<div class="dado"><label>{{ rotulo }}</label><span>{{ valor if valor not in (none, '') else '—' }}</span></div>{% endmacro %}
+  <section class="card"><div class="titulo-secao"><h2>Dados pessoais e documentos</h2></div><div class="dados-grid">
+    {{ campo('Nome completo', colaborador['nome']) }}{{ campo('Nome social', colaborador['nome_social']) }}{{ campo('CPF', colaborador['documento']) }}{{ campo('Data de nascimento', colaborador['data_nascimento']) }}{{ campo('RG', colaborador['rg']) }}{{ campo('Órgão emissor', colaborador['orgao_emissor_rg']) }}{{ campo('UF do RG', colaborador['uf_rg']) }}{{ campo('PIS / PASEP / NIT', colaborador['pis_pasep']) }}{{ campo('CTPS — número', colaborador['ctps_numero']) }}{{ campo('CTPS — série', colaborador['ctps_serie']) }}
+  </div></section>
+  <section class="card"><div class="titulo-secao"><h2>Contato e endereço</h2></div><div class="dados-grid">
+    {{ campo('E-mail corporativo', colaborador['email_corporativo']) }}{{ campo('E-mail pessoal', colaborador['email_pessoal']) }}{{ campo('Telefone / WhatsApp', colaborador['telefone']) }}{{ campo('Contato de emergência', colaborador['contato_emergencia_nome']) }}{{ campo('Telefone de emergência', colaborador['contato_emergencia_telefone']) }}{{ campo('CEP', colaborador['cep']) }}{{ campo('Rua ou avenida', colaborador['logradouro']) }}{{ campo('Número', colaborador['numero_endereco']) }}{{ campo('Complemento', colaborador['complemento']) }}{{ campo('Bairro', colaborador['bairro']) }}{{ campo('Cidade', colaborador['cidade']) }}{{ campo('UF', colaborador['uf']) }}
+  </div></section>
+  <section class="card"><div class="titulo-secao"><h2>Dados contratuais e de RH</h2></div><div class="dados-grid">
+    {{ campo('Matrícula / código interno', colaborador['matricula']) }}{{ campo('Tipo de vínculo', colaborador['tipo_contratacao']) }}{{ campo('Cargo / função', colaborador['cargo']) }}{{ campo('Departamento / setor', colaborador['departamento']) }}{{ campo('Data de admissão', colaborador['data_admissao']) }}{{ campo('Data de desligamento', colaborador['data_desligamento']) }}{{ campo('Situação RH', colaborador['status_rh']) }}{{ campo('Situação do cadastro', colaborador['situacao']) }}{{ campo('Remuneração mensal', ('R$ {:,.2f}'.format(colaborador['remuneracao_mensal'] or 0)).replace(',', 'X').replace('.', ',').replace('X', '.')) }}{{ campo('CNPJ da empresa do prestador (PJ)', colaborador['cnpj_pj']) }}{{ campo('Comissão de vendas', 'Sim' if colaborador['comissionado'] else 'Não') }}{{ campo('Comissão de locações', 'Sim' if colaborador['comissionado_locacao'] else 'Não') }}
+  </div></section>
+  <section class="card"><div class="titulo-secao"><h2>Dados para pagamento</h2></div><div class="dados-grid">
+    {{ campo('Banco', colaborador['banco']) }}{{ campo('Agência', colaborador['agencia']) }}{{ campo('Conta', colaborador['conta']) }}{{ campo('Chave PIX', colaborador['chave_pix']) }}
+  </div></section>
+  <div class="acoes"><a class="botao voltar" href="{{ url_for('recursos_humanos', secao='colaboradores') }}">Voltar para colaboradores</a></div>
+</div>
+{% endblock %}
